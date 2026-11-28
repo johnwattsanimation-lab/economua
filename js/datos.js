@@ -1,7 +1,7 @@
 // Economua — datos y cálculos (sin pantalla). Lo usan la app, el chat y las pruebas.
 
 export const COLECCIONES = ['cuentas', 'tarjetas', 'msi', 'suscripciones', 'fijos', 'movimientos',
-  'negocios', 'prestamos', 'metas', 'categorias', 'fuentes'];
+  'negocios', 'prestamos', 'metas', 'categorias', 'fuentes', 'secretos'];
 
 // ───────── Fechas (siempre texto 'AAAA-MM-DD', hora local) ─────────
 const p2 = (n) => String(n).padStart(2, '0');
@@ -76,6 +76,7 @@ export const CATEGORIAS_BASE = [
   ['mascotas', 'Mascotas', '🐾', 'perro gato mascota croquetas veterinario'],
   ['personal', 'Cuidado personal', '💈', 'corte peluqueria barberia shampoo crema perfume desodorante'],
   ['educacion', 'Educación', '📚', 'curso cursos libro libros escuela colegiatura clase clases'],
+  ['comisiones', 'Comisiones e intereses', '🏦', 'comision comisiones interes intereses anualidad recargo recargos penalizacion iva'],
   ['otros', 'Otros', '📦', ''],
 ];
 // Categorías que nunca cuentan como microgasto (son gastos planeados).
@@ -120,6 +121,8 @@ export function normalizarBase(db) {
   db.col = db.col || {};
   for (const c of COLECCIONES) db.col[c] = db.col[c] || {};
   db.ajustes = { ...AJUSTES_BASE, ...(db.ajustes || {}) };
+  // Categorías nuevas de versiones nuevas (marca 1 para no pisar nada tuyo)
+  for (const [id, nombre, emoji, palabras] of CATEGORIAS_BASE) if (!db.col.categorias[id]) db.col.categorias[id] = { id, nombre, emoji, palabras: palabras.split(/\s+/).filter(Boolean), u: 1 };
   db.aprendido = db.aprendido || {};
   return db;
 }
@@ -194,6 +197,7 @@ export function saldoCuenta(db, id) {
     if (m.tipo === 'gasto' && m.pagoTipo !== 'tarjeta' && m.cuenta === id) s -= v;
     if (m.tipo === 'transferencia') { if (m.cuenta === id) s -= v; if (m.destino === id) s += v; }
     if (m.tipo === 'pagoTarjeta' && m.cuenta === id) s -= v;
+    if (m.tipo === 'ajuste' && m.pagoTipo !== 'tarjeta' && m.cuenta === id) s += (m.signo < 0 ? -v : v);
   }
   for (const p of lista(db, 'prestamos')) {
     if (p.cuenta === id) s += p.direccion === 'meDeben' ? -(Number(p.monto) || 0) : (Number(p.monto) || 0);
@@ -236,6 +240,7 @@ export function deudaTarjeta(db, id) {
     const v = Number(m.monto) || 0;
     if (m.tipo === 'gasto' && m.pagoTipo === 'tarjeta' && m.cuenta === id) d += v;
     if (m.tipo === 'pagoTarjeta' && m.destino === id) d -= v;
+    if (m.tipo === 'ajuste' && m.pagoTipo === 'tarjeta' && m.cuenta === id) d += (m.signo < 0 ? -v : v);
   }
   for (const x of lista(db, 'msi')) if (x.tarjeta === id) d += Number(x.total) || 0;
   return d;
@@ -486,17 +491,24 @@ export function avisos(db, hoy = hoyISO(), dias = 40) {
 export function proximosEventos(db, hoy = hoyISO(), dias = 31) {
   const fin = sumarDias(hoy, dias); const ev = [];
   for (const t of lista(db, 'tarjetas')) {
-    ev.push({ fecha: proximoDia(Number(t.diaCorte) || 1, hoy), tipo: 'corte', nombre: t.nombre, texto: `Corte de ${t.nombre}`, monto: deudaTarjeta(db, t.id) });
-    ev.push({ fecha: proximoDia(Number(t.diaPago) || 1, hoy), tipo: 'pago', nombre: t.nombre, texto: `Pagar ${t.nombre} (para no generar intereses)`, monto: pagoSinIntereses(db, t.id, hoy) });
+    ev.push({ fecha: proximoDia(Number(t.diaCorte) || 1, hoy), tipo: 'corte', col: 'tarjetas', id: t.id, nombre: t.nombre, texto: `Corte de ${t.nombre}`, montoTexto: 'Debes', monto: deudaTarjeta(db, t.id) });
+    ev.push({ fecha: proximoDia(Number(t.diaPago) || 1, hoy), tipo: 'pago', col: 'tarjetas', id: t.id, nombre: t.nombre, texto: `Pagar ${t.nombre}`, montoTexto: 'Para no generar intereses', monto: pagoSinIntereses(db, t.id, hoy) });
   }
   for (const s of lista(db, 'suscripciones')) {
     if (!s.proxima || s.estado === 'terminada') continue;
     const renueva = s.estado === 'activa' && s.renueva !== false;
-    ev.push({ fecha: s.proxima, tipo: renueva ? 'renovacion' : 'fin', nombre: s.nombre, texto: renueva ? `Se renueva ${s.nombre}` : `Termina ${s.nombre}`, monto: renueva ? Number(s.monto) : null });
+    ev.push({ fecha: s.proxima, tipo: renueva ? 'renovacion' : 'fin', col: 'suscripciones', id: s.id, nombre: s.nombre, texto: renueva ? `Se renueva ${s.nombre}` : `Termina ${s.nombre}`, montoTexto: renueva ? 'Precio' : '', monto: renueva ? Number(s.monto) : null });
   }
-  for (const f of lista(db, 'fijos')) ev.push({ fecha: proximoDia(Number(f.dia) || 1, hoy), tipo: 'fijo', nombre: f.nombre, texto: `Pago de ${f.nombre}`, monto: Number(f.monto) });
+  for (const f of lista(db, 'fijos')) ev.push({ fecha: proximoDia(Number(f.dia) || 1, hoy), tipo: 'fijo', col: 'fijos', id: f.id, nombre: f.nombre, texto: `Pago de ${f.nombre}`, montoTexto: 'A pagar', monto: Number(f.monto) });
   return ev.filter((e) => e.fecha >= hoy && e.fecha <= fin).sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
+
+// Crédito: cuánto puedes usar todavía (límite − deuda). null si no tiene límite puesto.
+export function creditoDisponible(db, id) {
+  const t = obtener(db, 'tarjetas', id); if (!t || !(Number(t.limite) > 0)) return null;
+  return Number(t.limite) - deudaTarjeta(db, id);
+}
+export function creditoDisponibleTotal(db) { return lista(db, 'tarjetas').reduce((s, t) => s + Math.max(0, creditoDisponible(db, t.id) ?? 0), 0); }
 
 // Nombre corto para mostrar con qué se pagó
 export function nombrePago(db, m) {
@@ -505,3 +517,68 @@ export function nombrePago(db, m) {
 }
 export function categoria(db, id) { return obtener(db, 'categorias', id) || obtener(db, 'categorias', 'otros') || { id: 'otros', nombre: 'Otros', emoji: '📦' }; }
 export function fuente(db, id) { return obtener(db, 'fuentes', id) || { id, nombre: 'Otros ingresos' }; }
+
+// ───────── Ajustes de saldo como movimientos (para que se vea en el historial) ─────────
+// tipo: 'cuenta' o 'tarjeta'. modo: 'total' (queda en esa cantidad), 'sumar' o 'restar'.
+export function ajustarSaldo(db, tipo, id, cantidad, modo = 'total', nota = '') {
+  const esTarjeta = tipo === 'tarjeta';
+  const actual = esTarjeta ? deudaTarjeta(db, id) : saldoCuenta(db, id);
+  const delta = modo === 'total' ? cantidad - actual : modo === 'sumar' ? cantidad : -cantidad;
+  if (Math.abs(delta) < 0.005) return null;
+  const r = obtener(db, esTarjeta ? 'tarjetas' : 'cuentas', id);
+  const despues = actual + delta;
+  const texto = nota || (esTarjeta ? `Corregí lo que debo: era ${dinero(actual)}, ahora ${dinero(despues)}` : `Corregí el saldo: era ${dinero(actual)}, ahora ${dinero(despues)}`);
+  return guardar(db, 'movimientos', { tipo: 'ajuste', pagoTipo: esTarjeta ? 'tarjeta' : 'cuenta', cuenta: id, monto: Math.round(Math.abs(delta) * 100) / 100, signo: delta < 0 ? -1 : 1, fecha: hoyISO(), descripcion: texto, antes: actual, despues, banco: r ? bancoDe(r) : '' });
+}
+// Historial de una cuenta o tarjeta: cada cosa que la movió y con cuánto quedó después.
+// Devuelve { inicio, filas: [{ fecha, titulo, sub, efecto, saldo, mov }] } de la más nueva a la más vieja.
+export function historial(db, tipo, id) {
+  const esTarjeta = tipo === 'tarjeta';
+  const filas = [];
+  const add = (fecha, titulo, sub, efecto, mov, orden = 0) => { if (efecto) filas.push({ fecha: fecha || '', titulo, sub, efecto, mov, orden }); };
+  for (const m of movimientos(db)) {
+    const v = Number(m.monto) || 0; const desc = m.descripcion || '';
+    if (esTarjeta) {
+      if (m.tipo === 'gasto' && m.pagoTipo === 'tarjeta' && m.cuenta === id) add(m.fecha, desc || 'Compra', 'Compra con la tarjeta', v, m, m.u);
+      if (m.tipo === 'pagoTarjeta' && m.destino === id) add(m.fecha, 'Pago a la tarjeta', `Desde ${obtener(db, 'cuentas', m.cuenta)?.nombre || 'una cuenta'}`, -v, m, m.u);
+      if (m.tipo === 'ajuste' && m.pagoTipo === 'tarjeta' && m.cuenta === id) add(m.fecha, 'Corrección', desc, m.signo < 0 ? -v : v, m, m.u);
+    } else {
+      if (m.tipo === 'ingreso' && m.cuenta === id) add(m.fecha, desc || 'Ingreso', 'Entró dinero', v, m, m.u);
+      if (m.tipo === 'gasto' && m.pagoTipo !== 'tarjeta' && m.cuenta === id) add(m.fecha, desc || 'Gasto', 'Gasto', -v, m, m.u);
+      if (m.tipo === 'transferencia' && m.cuenta === id) add(m.fecha, 'Pasé dinero', `A ${obtener(db, 'cuentas', m.destino)?.nombre || 'otra cuenta'}`, -v, m, m.u);
+      if (m.tipo === 'transferencia' && m.destino === id) add(m.fecha, 'Me llegó dinero', `De ${obtener(db, 'cuentas', m.cuenta)?.nombre || 'otra cuenta'}`, v, m, m.u);
+      if (m.tipo === 'pagoTarjeta' && m.cuenta === id) add(m.fecha, 'Pagué una tarjeta', obtener(db, 'tarjetas', m.destino)?.nombre || 'Tarjeta', -v, m, m.u);
+      if (m.tipo === 'ajuste' && m.pagoTipo !== 'tarjeta' && m.cuenta === id) add(m.fecha, 'Corrección', desc, m.signo < 0 ? -v : v, m, m.u);
+    }
+  }
+  if (esTarjeta) for (const x of lista(db, 'msi')) if (x.tarjeta === id) add(x.fecha, x.descripcion || 'Compra a meses', `A ${x.meses} meses sin intereses`, Number(x.total) || 0, null, x.u);
+  else for (const p of lista(db, 'prestamos')) {
+    if (p.cuenta === id) add(p.fecha, p.direccion === 'meDeben' ? `Le presté a ${p.persona}` : `Me prestó ${p.persona}`, 'Préstamo', p.direccion === 'meDeben' ? -(Number(p.monto) || 0) : (Number(p.monto) || 0), null, p.u);
+    for (const ab of p.abonos || []) if (ab.cuenta === id) add(ab.fecha, p.direccion === 'meDeben' ? `${p.persona} me abonó` : `Le aboné a ${p.persona}`, 'Abono de préstamo', p.direccion === 'meDeben' ? (Number(ab.monto) || 0) : -(Number(ab.monto) || 0), null, p.u);
+  }
+  filas.sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.orden || 0) - (b.orden || 0));
+  const actual = esTarjeta ? deudaTarjeta(db, id) : saldoCuenta(db, id);
+  const inicio = actual - filas.reduce((t, f) => t + f.efecto, 0);
+  let s = inicio; for (const f of filas) { s += f.efecto; f.saldo = s; }
+  return { inicio, actual, filas: filas.reverse() };
+}
+
+// ───────── Empezar de cero: borra todo lo de dinero y deja tus suscripciones ─────────
+// (las claves/NIPs, categorías, fuentes y ajustes también se quedan)
+export function empezarDeCero(db) {
+  let borrados = 0;
+  for (const col of ['cuentas', 'tarjetas', 'msi', 'fijos', 'movimientos', 'negocios', 'prestamos', 'metas']) {
+    for (const r of lista(db, col)) {
+      if (col === 'cuentas' && r.id === 'cta-efectivo') { guardar(db, 'cuentas', { ...r, saldoInicial: 0 }); continue; }
+      borrar(db, col, r.id); borrados++;
+    }
+  }
+  if (!obtener(db, 'cuentas', 'cta-efectivo')) guardar(db, 'cuentas', { id: 'cta-efectivo', nombre: 'Efectivo', tipo: 'efectivo', saldoInicial: 0 });
+  // Las suscripciones se pagaban con cuentas que ya no existen: quedan con Efectivo hasta que les pongas su banco
+  for (const s of lista(db, 'suscripciones')) {
+    const existe = s.pagaTipo === 'tarjeta' ? obtener(db, 'tarjetas', s.pagaCon) : obtener(db, 'cuentas', s.pagaCon);
+    if (!existe) guardar(db, 'suscripciones', { ...s, pagaCon: 'cta-efectivo', pagaTipo: 'cuenta' });
+  }
+  guardarAjustes(db, { cuentaPredeterminada: 'cta-efectivo', reinicio20261128: 'hecho' });
+  return borrados;
+}

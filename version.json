@@ -1,0 +1,23 @@
+{
+ "version": "2026.11.28-cero",
+ "archivos": [
+  "index.html",
+  "estilos.css",
+  "config.js",
+  "manifest.webmanifest",
+  "sw.js",
+  "js/app.js",
+  "js/datos.js",
+  "js/chat.js",
+  "js/cripto.js",
+  "js/sync.js",
+  "js/ui.js",
+  "js/pantallas.js",
+  "js/lexico.js",
+  "js/iconos.js",
+  "iconos/icono-192.png",
+  "iconos/icono-512.png",
+  "iconos/icono-mascara-512.png",
+  "version.json"
+ ]
+}

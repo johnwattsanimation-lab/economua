@@ -116,3 +116,66 @@ export const drive = {
     if (ya) await this.actualizar(ya.id, texto); else await this.crear(nombre, texto);
   },
 };
+
+// ───────── PC: subir la actualización a GitHub (para que el cel la tenga sin arrastrar archivos) ─────────
+// Usa un "token" de GitHub que solo puede escribir en el repositorio de la app (se guarda cifrado con tus datos).
+export const github = {
+  configurado: (db) => !!(db?.ajustes?.githubToken),
+  repo(db) {
+    const manual = (db?.ajustes?.githubRepo || '').trim();
+    if (manual.includes('/')) { const [owner, repo] = manual.split('/'); return { owner, repo }; }
+    try {
+      const u = new URL(CFG.paginaCel || '');
+      const owner = u.hostname.split('.')[0];
+      const repo = u.pathname.split('/').filter(Boolean)[0] || `${owner}.github.io`;
+      return owner ? { owner, repo } : null;
+    } catch (e) { return null; }
+  },
+  async pedir(db, ruta, opciones = {}) {
+    const r = await fetch(`https://api.github.com${ruta}`, { ...opciones, headers: { Authorization: `Bearer ${db.ajustes.githubToken}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opciones.body ? { 'Content-Type': 'application/json' } : {}) }, cache: 'no-store' });
+    if (r.status === 401) throw new Error('GitHub no aceptó el token (revisa que lo copiaste completo o que no haya vencido).');
+    if (r.status === 403) throw new Error('El token no tiene permiso de escribir en el repositorio (debe tener "Contents: Read and write").');
+    if (r.status === 404) throw new Error('No encontré el repositorio. Revisa el nombre en Conexión.');
+    if (!r.ok) throw new Error(`GitHub respondió ${r.status}`);
+    return r.json();
+  },
+  // Huella de un archivo igual a la que usa GitHub (para subir solo lo que cambió)
+  async huella(bytes) {
+    const cab = new TextEncoder().encode(`blob ${bytes.length}\0`);
+    const todo = new Uint8Array(cab.length + bytes.length); todo.set(cab); todo.set(bytes, cab.length);
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-1', todo))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  },
+  // Lee un archivo de la carpeta app tal como debe ir a GitHub
+  async leerLocal(ruta) {
+    const r = await fetch(`${ruta}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`No pude leer ${ruta}`);
+    if (ruta.endsWith('.html')) { // el programa de la PC le pone una llave a la página: esa no se sube
+      const t = (await r.text()).replace(/<meta name="economua-token" content="[^"]*">/, '<!--ECONOMUA_TOKEN-->');
+      return new TextEncoder().encode(t);
+    }
+    return new Uint8Array(await r.arrayBuffer());
+  },
+  async subir(db, progreso = () => {}) {
+    const rp = github.repo(db); if (!rp) throw new Error('Falta la dirección de la app del cel en Conexión.');
+    const v = await (await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' })).json();
+    const archivos = [...(v.archivos || [])];
+    // version.json y sw.js al final: así el cel no se recarga antes de tener todo
+    archivos.sort((a, b) => (a === 'version.json') - (b === 'version.json') || (a === 'sw.js') - (b === 'sw.js'));
+    if (!archivos.includes('version.json')) archivos.push('version.json');
+    const info = await github.pedir(db, `/repos/${rp.owner}/${rp.repo}`);
+    const rama = info.default_branch || 'main';
+    let remoto = {};
+    try { const arbol = await github.pedir(db, `/repos/${rp.owner}/${rp.repo}/git/trees/${rama}?recursive=1`); for (const x of arbol.tree || []) if (x.type === 'blob') remoto[x.path] = x.sha; } catch (e) { remoto = {}; }
+    let subidos = 0;
+    for (const ruta of archivos) {
+      const bytes = await github.leerLocal(ruta);
+      const h = await github.huella(bytes);
+      if (remoto[ruta] === h) continue;
+      progreso(`Subiendo ${ruta}…`);
+      let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      await github.pedir(db, `/repos/${rp.owner}/${rp.repo}/contents/${ruta.split('/').map(encodeURIComponent).join('/')}`, { method: 'PUT', body: JSON.stringify({ message: `Economua ${v.version}: ${ruta}`, content: btoa(bin), branch: rama, ...(remoto[ruta] ? { sha: remoto[ruta] } : {}) }) });
+      subidos++;
+    }
+    return subidos;
+  },
+};

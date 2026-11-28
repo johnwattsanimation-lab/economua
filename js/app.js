@@ -4,7 +4,21 @@ import * as C from './cripto.js';
 import * as S from './sync.js';
 import { crearChat } from './chat.js';
 import { esc, aviso, md } from './ui.js';
-import { crearPantallas, NAV, TITULOS } from './pantallas.js';
+import { crearPantallas, NAV, TITULOS, SUBTITULOS, CON_MOVIMIENTO } from './pantallas.js';
+import { ic } from './iconos.js';
+
+// Versión de los archivos: si en la carpeta hay una más nueva, la app avisa (y en la PC la puede subir al cel)
+export const VERSION = '2026.11.28-cero';
+// En pantalla grande (PC) se abre en Inicio; en el cel, en el Chat
+const esAncho = () => matchMedia('(min-width: 900px)').matches;
+const INICIAL = () => (esAncho() ? 'inicio' : 'chat');
+// Tema claro / oscuro
+function aplicarTema() {
+  const t = localStorage.getItem('economua-tema') || 'claro';
+  document.documentElement.dataset.theme = t === 'oscuro' ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'oscuro' ? '#0f1320' : '#dcefff');
+}
+aplicarTema();
 
 const raiz = document.getElementById('app');
 const estado = {
@@ -223,7 +237,7 @@ async function abrirConLlave(mk, nombre = '', llaveYa = null) {
   if (S.ES_PC) await importarBuzonPC(false);
   const hechos = D.procesarAutomaticos(estado.db, D.hoyISO());
   await guardarYa();
-  estado.pantalla = 'chat'; estado.abierto = null; // al abrir siempre sale primero el chat
+  estado.pantalla = INICIAL(); estado.abierto = null; // PC: Inicio · cel: Chat
   estado.chat = crearChat({ db: () => estado.db, cambio: () => guardar() });
   estado.mensajes = [];
   agregarMensajes(estado.chat.avisoAutomaticos(hechos));
@@ -231,6 +245,7 @@ async function abrirConLlave(mk, nombre = '', llaveYa = null) {
   prepararNavegacion();
   render();
   arrancarSincronizacion();
+  revisarVersion(true);
 }
 
 // ───────────────────────── Guardado ─────────────────────────
@@ -263,7 +278,9 @@ async function guardarAvisosCel(db) {
 function ponerSync(texto, alerta = false) {
   estado.sync = { texto, alerta };
   const el = raiz.querySelector('#estado-sync');
-  if (el) { el.textContent = texto; el.classList.toggle('alerta', alerta); }
+  if (el) { const sp = el.querySelector('span'); if (sp) sp.textContent = texto.replace(/^☁\s*/, ''); el.classList.toggle('alerta', alerta); el.title = texto; }
+  const cel = raiz.querySelector('#estado-sync-cel');
+  if (cel) { cel.classList.toggle('alerta', alerta); cel.title = texto; cel.setAttribute('aria-label', texto); }
 }
 let relojSync = null;
 function arrancarSincronizacion() {
@@ -386,8 +403,8 @@ export async function bloquear() {
 
 // ───────────────────────── Navegación y botón atrás ─────────────────────────
 function prepararNavegacion() {
-  history.replaceState({ p: 'chat', raiz: true }, '');
-  history.pushState({ p: 'chat' }, '');
+  history.replaceState({ p: INICIAL(), raiz: true }, '');
+  history.pushState({ p: INICIAL() }, '');
 }
 window.addEventListener('popstate', (e) => {
   if (!estado.db) return;
@@ -396,12 +413,12 @@ window.addEventListener('popstate', (e) => {
     // Atrás en el inicio: pide un segundo toque para salir, nunca se cierra de golpe.
     if (Date.now() - estado.salirPendiente < 2500) { history.back(); return; }
     estado.salirPendiente = Date.now();
-    history.pushState({ p: 'chat' }, '');
-    estado.pantalla = 'chat'; estado.abierto = null; render();
+    history.pushState({ p: INICIAL() }, '');
+    estado.pantalla = INICIAL(); estado.abierto = null; render();
     aviso('Presiona atrás otra vez para salir');
     return;
   }
-  estado.pantalla = st.p || 'chat'; estado.abierto = st.abierto || null;
+  estado.pantalla = st.p || INICIAL(); estado.abierto = st.abierto || null;
   render();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && estado.abierto) history.back(); });
@@ -414,35 +431,126 @@ export function ir(p) {
 export function abrir(id) { estado.abierto = id; history.pushState({ p: estado.pantalla, abierto: id }, ''); renderContenido(); }
 export function cerrar() { if (estado.abierto) history.back(); }
 
+// ───────────────────────── Versión nueva ─────────────────────────
+// Cada vez que se actualizan los archivos cambia version.json. La app lo revisa sola:
+//  · PC: avisa y con un toque se recarga (y si configuraste GitHub, lo sube para el cel).
+//  · Cel: se recarga sola la próxima vez que la abras con internet.
+let versionNueva = null;
+async function revisarVersion(recargarSiHay = false) {
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' }); if (!r.ok) return;
+    const v = await r.json();
+    if (v.version && v.version !== VERSION) {
+      if (!S.ES_PC && recargarSiHay && !estado.abierto && !estado.chat?.esperando) { await guardarYa(); location.reload(); return; }
+      if (versionNueva !== v.version) { versionNueva = v.version; renderContenidoSiNoEditas(); }
+    }
+  } catch (e) { /* sin internet: no pasa nada */ }
+}
+function renderContenidoSiNoEditas() { if (!estado.abierto && estado.pantalla !== 'chat') renderContenido(); else aviso('Hay una versión nueva de Economua', { texto: 'Actualizar', fn: actualizarAhora }); }
+function barraVersion() {
+  if (!versionNueva) return '';
+  return `<div class="nueva-version">${ic('subir')}<span>Hay una versión nueva de Economua${S.ES_PC && S.github.configurado(estado.db) ? '. Al actualizar también se sube a tu cel.' : '.'}</span><button class="btn azul chico" data-acc="actualizar-ya">Actualizar ahora</button></div>`;
+}
+async function actualizarAhora() {
+  if (S.ES_PC && S.github.configurado(estado.db)) {
+    aviso('Subiendo la actualización para tu cel…');
+    try { const n = await S.github.subir(estado.db, (t) => aviso(t)); localStorage.setItem('economua-subido', versionNueva || VERSION); aviso(n ? `Listo: subí ${n} archivo(s) para tu cel` : 'Tu cel ya tenía todo'); }
+    catch (e) { aviso(`No se pudo subir al cel: ${e.message}`); await new Promise((ok) => setTimeout(ok, 2500)); }
+  }
+  await guardarYa();
+  location.reload();
+}
+setInterval(revisarVersion, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(true); });
+
 // ───────────────────────── Dibujar ─────────────────────────
-const pantallas = crearPantallas({ estado, guardar, ir, abrir, cerrar, render: () => renderContenido(), sincronizarCel, activarNotificacionesCel, bloquear, guardarYa, registrarHuella, enviarChat: (t) => enviarChat(t) });
+// Abre en el chat una tarjeta vacía del tipo de movimiento elegido (botón "+ Movimiento")
+function nuevoMovimiento(tipo) {
+  if (estado.pantalla !== 'chat') ir('chat');
+  let r;
+  try { r = estado.chat.nuevo(tipo); } catch (e) { console.error(e); r = { de: 'bot', lineas: [`Tuve un problema con eso: ${e.message}`] }; }
+  agregarMensajes([r]); actualizarResumenChat();
+}
+// Confirmar que eres tú antes de mostrar una clave: huella en el cel, contraseña en la PC
+async function confirmarConHuella() {
+  if (S.ES_PC) return false;
+  const disp = await S.kvLeer('dispositivo');
+  if (!disp || disp.tipo === 'contrasena' || !disp.credId) return false;
+  await navigator.credentials.get({ publicKey: { challenge: C.aleatorio(32), allowCredentials: [{ type: 'public-key', id: C.deB64(disp.credId) }], userVerification: 'required', timeout: 60000 } });
+  return true;
+}
+async function tieneHuella() { if (S.ES_PC) return false; const disp = await S.kvLeer('dispositivo'); return !!(disp && disp.tipo !== 'contrasena' && disp.credId); }
+async function confirmarContrasena(pass) {
+  const sobre = S.ES_PC ? await S.pc.leerLlave() : await S.kvLeer('llaveSobre');
+  if (!sobre) throw new Error('No encuentro tu llave.');
+  await C.abrirConContrasena(sobre, pass); // si la contraseña está mal, esto marca error
+  return true;
+}
+const pantallas = crearPantallas({ estado, guardar, ir, abrir, cerrar, render: () => renderContenido(), sincronizarCel, activarNotificacionesCel, bloquear, guardarYa, registrarHuella, enviarChat: (t) => enviarChat(t), nuevoMovimiento, confirmarConHuella, tieneHuella, confirmarContrasena });
 
 function render() {
   if (!estado.db) return;
-  const titulo = TITULOS[estado.pantalla] || 'Economua';
+  const p = estado.pantalla;
+  const nombre = estado.db.ajustes.nombre;
+  const oscuro = document.documentElement.dataset.theme === 'dark';
+  const syncTxt = (estado.sync.texto || '☁').replace(/^☁\s*/, '') || 'Sincronización';
+  const pagosPronto = D.proximosEventos(estado.db, D.hoyISO(), 3).length;
+  const badge = (k) => (k === 'pagos' && pagosPronto ? `<i class="n">${pagosPronto}</i>` : '');
   raiz.innerHTML = `
-    <header class="barra">
-      <h1>${estado.pantalla === 'chat' ? '<img src="iconos/icono-192.png" alt="">Economua' : `<button class="icono-btn" data-acc="atras" aria-label="Regresar">←</button> ${esc(titulo)}`}</h1>
-      <button class="icono-btn estado-sync ${estado.sync.alerta ? 'alerta' : ''}" id="estado-sync" data-acc="sync" title="Estado de sincronización">${esc(estado.sync.texto || '☁')}</button>
-      <button class="icono-btn" data-acc="ojito" aria-label="${estado.oculto ? 'Mostrar cantidades' : 'Ocultar cantidades'}" title="${estado.oculto ? 'Mostrar cantidades' : 'Ocultar cantidades'}">${estado.oculto ? '🙈' : '👁️'}</button>
+    <aside class="side" aria-label="Menú">
+      <button class="lg" data-ir="inicio"><img src="iconos/icono-192.png" alt=""><b>Economua</b><span>${esc(nombre ? `Hola, ${nombre}` : 'Tus finanzas')}</span></button>
+      ${NAV.grupos.map(([g, items]) => `${g ? `<div class="grupo">${esc(g)}</div>` : ''}${items.map(([k, t]) => `<button class="it ${navActivo(k) ? 'on' : ''}" data-ir="${k}">${ic(k)}<span>${esc(t)}</span>${badge(k)}</button>`).join('')}`).join('')}
+      <div class="pie">
+        <button class="sync ${estado.sync.alerta ? 'alerta' : ''}" id="estado-sync" data-acc="sync" title="${esc(estado.sync.texto || '')}">${ic('sync')}<span>${esc(syncTxt)}</span></button>
+        <div class="fila-rnd">
+          <button class="rnd" data-acc="ojito" title="${estado.oculto ? 'Mostrar cantidades' : 'Ocultar cantidades'}" aria-label="${estado.oculto ? 'Mostrar cantidades' : 'Ocultar cantidades'}">${ic(estado.oculto ? 'ojoNo' : 'ojo')}</button>
+          <button class="rnd" data-acc="tema" title="${oscuro ? 'Modo claro' : 'Modo oscuro'}" aria-label="${oscuro ? 'Modo claro' : 'Modo oscuro'}">${ic(oscuro ? 'sol' : 'luna')}</button>
+        </div>
+      </div>
+    </aside>
+    <header class="hd ${p === 'chat' ? 'chico' : ''}">
+      <div class="hd-top">
+        <button class="marca" data-ir="${INICIAL()}"><img src="iconos/icono-192.png" alt=""><b>Economua</b></button>
+        <button class="rnd ${estado.sync.alerta ? 'alerta' : ''}" id="estado-sync-cel" data-acc="sync" title="${esc(estado.sync.texto || '')}" aria-label="${esc(estado.sync.texto || 'Sincronizar')}">${ic('sync')}</button>
+        <button class="rnd" data-acc="ojito" aria-label="${estado.oculto ? 'Mostrar cantidades' : 'Ocultar cantidades'}">${ic(estado.oculto ? 'ojoNo' : 'ojo')}</button>
+        <button class="rnd" data-acc="tema" aria-label="${oscuro ? 'Modo claro' : 'Modo oscuro'}">${ic(oscuro ? 'sol' : 'luna')}</button>
+      </div>
+      <nav class="opts" aria-label="Secciones">${NAV.circulos.map(([k, t]) => `<button class="opt ${navActivo(k) ? 'on' : ''}" data-ir="${k}"><span class="c">${ic(k)}</span>${esc(t)}</button>`).join('')}</nav>
     </header>
-    <nav class="lado">${NAV.lado.map((n) => n === '-' ? '<div class="sep"></div>' : `<button data-ir="${n[0]}" class="${estado.pantalla === n[0] ? 'activo' : ''}"><span class="ic">${n[1]}</span>${esc(n[2])}</button>`).join('')}</nav>
-    <main id="principal"></main>
-    <nav class="abajo">${NAV.abajo.map(([p, ic, txt]) => `<button data-ir="${p}" class="${navActivo(p) ? 'activo' : ''}"><span class="ic">${ic}</span>${esc(txt)}</button>`).join('')}</nav>`;
+    <main id="principal"></main>`;
   renderContenido();
+  raiz.querySelector('.opt.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 function navActivo(p) {
-  if (p === 'mas') return !['chat', 'bancos', 'resumen', 'movimientos', 'pagos'].includes(estado.pantalla);
-  return estado.pantalla === p;
+  const ps = estado.pantalla;
+  if (p === 'mas') return !NAV.circulos.some(([k]) => k === ps) && !['cuentas', 'tarjetas'].includes(ps);
+  if (p === 'bancos') return ps === 'bancos' || ps === 'cuentas' || ps === 'tarjetas';
+  return ps === p;
 }
 function renderContenido() {
   const main = raiz.querySelector('#principal'); if (!main || !estado.db) return;
-  if (estado.pantalla === 'chat') { renderChat(main); return; }
+  if (estado.pantalla === 'chat') { document.documentElement.classList.remove('bloq'); renderChat(main); return; }
   const scroll = main.scrollTop;
-  main.innerHTML = `<div class="contenido">${pantallas.html(estado.pantalla)}</div>`;
-  pantallas.montar?.(estado.pantalla, main);
+  const p = estado.pantalla;
+  const enCirculos = NAV.circulos.some(([k]) => k === p);
+  const sub = p === 'resumen' ? `${D.nombreMes(D.mesDe(D.hoyISO()))}: gané, gasté y lo que me queda` : SUBTITULOS[p] || '';
+  const cab = p === 'inicio' ? '' : `<div class="cab"><div class="tt">${!enCirculos ? `<button class="atras-cel" data-acc="atras">${ic('atras')} Regresar</button>` : ''}<h2>${esc(TITULOS[p] || '')}</h2>${sub ? `<div class="sub">${esc(sub.charAt(0).toUpperCase() + sub.slice(1))}</div>` : ''}</div>
+    <div class="acciones">${CON_MOVIMIENTO.includes(p) ? `<button class="btn prim" data-acc="mov-menu">${ic('mas1')} Movimiento</button>` : ''}</div></div>`;
+  const cabInicio = '';
+  main.innerHTML = `<div class="contenido">${barraVersion()}${cabInicio}${cab}${pantallas.html(p)}</div>`;
+  pantallas.montar?.(p, main);
   main.scrollTop = scroll;
-  const ed = main.querySelector('.editor'); if (ed && estado.abierto) ed.scrollIntoView({ block: 'nearest' });
+  // Lo que se abre para cambiar algo sale en una ventana (en el cel, desde abajo)
+  const ed = estado.abierto && main.querySelector('.contenido .editor');
+  if (ed) {
+    const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div><button class="sx" data-acc="cancelar" aria-label="Cerrar">${ic('x')}</button></div>`;
+    ov.firstElementChild.append(ed); main.append(ov);
+    ov.addEventListener('click', (e) => { if (e.target === ov) cerrar(); });
+    document.documentElement.classList.add('bloq');
+    const primero = ed.querySelector('input:not([type=checkbox]), select, textarea');
+    if (primero && esAncho()) setTimeout(() => primero.focus(), 60);
+  } else document.documentElement.classList.remove('bloq');
 }
 function refrescarSiSePuede() {
   if (!estado.db) return;
@@ -466,13 +574,29 @@ function renderChat(main) {
   ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; };
   if (matchMedia('(min-width: 900px)').matches) ta.focus();
 }
+// Encabezado del chat: se puede cambiar entre General, Bancos, Crédito y Microgastos
 function actualizarResumenChat() {
   const el = raiz.querySelector('#chat-resumen'); if (!el || !estado.db) return;
   const db = estado.db; const h = D.hoyISO();
-  const micro = D.sumar(D.microDelMes(db, D.mesDe(h), h)); const tope = D.topeMicro(db, h);
-  el.innerHTML = `<button data-ir="bancos"><span class="et">Tengo</span><span class="val m-dinero">${esc(D.dinero(D.saldoTotal(db)))}</span></button>
-    <button data-ir="bancos"><span class="et">Debo</span><span class="val m-dinero">${esc(D.dinero(D.deudaTotalTarjetas(db) + D.totalesPrestamos(db).debo))}</span></button>
-    <button data-ir="resumen"><span class="et">Microgastos del mes</span><span class="val" style="color:${micro > tope ? 'var(--rojo)' : micro > tope * 0.8 ? 'var(--amarillo)' : 'inherit'}"><span class="m-dinero">${esc(D.dinero(micro))}</span> / <span class="m-dinero">${esc(D.dinero(tope))}</span></span></button>`;
+  const modo = localStorage.getItem('economua-cab') || 'general';
+  const tab = (k, t) => `<button type="button" class="cab-tab ${modo === k ? 'activo' : ''}" data-cab="${k}">${t}</button>`;
+  const caja = (ir, et, val, sub = '') => `<button data-ir="${ir}"><span class="et">${esc(et)}</span><span class="val">${val}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</button>`;
+  const din = (n) => `<span class="m-dinero">${esc(D.dinero(n))}</span>`;
+  let cajas = '';
+  if (modo === 'bancos') {
+    const bs = D.bancos(db);
+    cajas = bs.length ? bs.map((g) => caja('bancos', g.nombre, din(g.disponible + g.ahorrado), [g.ahorrado ? `🐷 ${din(g.ahorrado)}` : '', g.tarjetas.length ? `💳 debes ${din(g.deuda)}` : ''].filter(Boolean).join(' · '))).join('') : caja('bancos', 'Sin bancos', '—', 'Toca para agregar');
+  } else if (modo === 'credito') {
+    const ts = D.lista(db, 'tarjetas');
+    cajas = ts.length ? ts.map((t) => { const disp = D.creditoDisponible(db, t.id); return caja('bancos', t.nombre, disp != null ? din(disp) : '¿límite?', disp != null ? `puedes usar · debes ${din(D.deudaTarjeta(db, t.id))}` : `debes ${din(D.deudaTarjeta(db, t.id))}`); }).join('') : caja('bancos', 'Sin créditos', '—', 'Toca para agregar');
+  } else if (modo === 'micro') {
+    const micro = D.sumar(D.microDelMes(db, D.mesDe(h), h)); const tope = D.topeMicro(db, h);
+    cajas = caja('resumen', 'Este mes', `<span style="color:${micro > tope ? 'var(--rojo)' : micro > tope * 0.8 ? 'var(--amarillo)' : 'inherit'}">${din(micro)}</span>`, `de ${din(tope)}`) +
+      caja('resumen', 'Esta semana', din(D.sumar(D.microDeSemana(db, h)))) + caja('resumen', 'Te quedan', din(Math.max(0, tope - micro)), 'para microgastos');
+  } else {
+    cajas = caja('bancos', 'Tengo', din(D.saldoTotal(db)), `🐷 ${din(D.saldoAhorrado(db))} ahorrado`) + caja('bancos', 'Debo', din(D.deudaTotalTarjetas(db) + D.totalesPrestamos(db).debo)) + caja('resumen', 'Libre', din(D.dineroLibre(db, h)), 'para gastar');
+  }
+  el.innerHTML = `<div class="cab-tabs">${tab('general', 'General')}${tab('bancos', 'Bancos')}${tab('credito', 'Crédito')}${tab('micro', 'Microgastos')}</div><div class="cab-cajas ${modo === 'bancos' || modo === 'credito' ? 'deslizar' : ''}">${cajas}</div>`;
 }
 let idMsg = 0;
 function agregarMensajes(lista) {
@@ -494,6 +618,12 @@ function agregarMensajes(lista) {
     if (cont) cont.insertAdjacentHTML('beforeend', htmlMensaje(msg));
   }
   if (estado.mensajes.length > 120) estado.mensajes.splice(0, estado.mensajes.length - 120);
+  // Si a una tarjeta le falta un dato de elegir (ej. a qué banco entró), se abren sus opciones solas
+  for (const msg of lista) {
+    if (!msg.tarjeta || msg.tarjeta.estado !== 'pendiente' || !cont) continue;
+    const fila = cont.querySelector(`[data-tid="${msg.id}"] .t-fila.falta[data-campo]`);
+    if (fila && estado.chat.campo(msg.id, fila.dataset.campo)?.tipo === 'opciones') abrirEditorTarjeta(fila);
+  }
   if (cont && bajar) cont.scrollTop = cont.scrollHeight;
 }
 function htmlTarjeta(msg) {
@@ -511,7 +641,9 @@ function htmlMensaje(msg) {
   if (msg.tarjeta) return htmlTarjeta(msg);
   const sem = msg.semaforo ? `<div class="semaforo ${msg.semaforo}">${msg.semaforo === 'verde' ? '🟢 Bien' : msg.semaforo === 'amarillo' ? '🟡 Cuidado' : '🔴 No conviene'}</div>` : '';
   const chips = msg.chips?.length ? `<div class="chips">${msg.chips.map((c) => `<button type="button" class="chip ${c.estilo === 'peligro' ? 'peligro' : ''}" data-chip="${c.id}" data-msg="${msg.n}" ${c.fecha ? 'data-fecha="1"' : ''} ${msg.usado ? 'disabled' : ''}>${esc(c.label)}</button>`).join('')}</div>` : '';
-  return `<div class="msg bot ${msg.semaforo || ''}" data-n="${msg.n}">${sem}${msg.lineas.map((l) => `<p>${md(l)}</p>`).join('')}${chips}</div>`;
+  const bots = [...(msg.boton ? [msg.boton] : []), ...(msg.botones || [])];
+  const botones = bots.length ? `<div class="msg-botones">${bots.map((b) => b.no ? `<button type="button" class="chip" data-acc="msg-no">${esc(b.texto)}</button>` : `<button type="button" class="chip prim" data-ir="${esc(b.ir)}" ${b.banco ? `data-banco="${esc(b.banco)}"` : ''} ${b.clave ? `data-clave="${esc(b.clave)}"` : ''}>${esc(b.texto)}</button>`).join('')}</div>` : '';
+  return `<div class="msg bot ${msg.semaforo || ''}" data-n="${msg.n}">${sem}${msg.lineas.map((l) => `<p>${md(l)}</p>`).join('')}${chips}${botones}</div>`;
 }
 // Editor pequeño debajo del dato que tocaste (sin tapar la pantalla)
 function abrirEditorTarjeta(boton) {
@@ -568,6 +700,8 @@ function tocarChip(boton, valor) {
 
 // ── Clics (un solo escuchador para toda la app) ──
 raiz.addEventListener('click', async (e) => {
+  const cab = e.target.closest('[data-cab]');
+  if (cab) { localStorage.setItem('economua-cab', cab.dataset.cab); actualizarResumenChat(); return; }
   const tacc = e.target.closest('[data-tacc]');
   if (tacc && !tacc.disabled) { accionTarjeta(tacc); return; }
   const tfila = e.target.closest('.t-fila[data-campo]');
@@ -585,12 +719,15 @@ raiz.addEventListener('click', async (e) => {
     tocarChip(chip); return;
   }
   const nav = e.target.closest('[data-ir]');
-  if (nav) { ir(nav.dataset.ir); return; }
+  if (nav) { if (nav.dataset.banco) { estado.bancoSel = nav.dataset.banco; estado.histTodo = false; } if (nav.dataset.clave) estado.claveVer = nav.dataset.clave; ir(nav.dataset.ir); return; }
   const acc = e.target.closest('[data-acc]');
   if (!acc) return;
   const a = acc.dataset.acc;
   if (a === 'atras') { history.back(); return; }
-  if (a === 'ojito') { estado.oculto = !estado.oculto; localStorage.setItem('economua-ocultar', estado.oculto ? '1' : '0'); document.body.classList.toggle('oculto', estado.oculto); acc.textContent = estado.oculto ? '🙈' : '👁️'; acc.title = acc.ariaLabel = estado.oculto ? 'Mostrar cantidades' : 'Ocultar cantidades'; return; }
+  if (a === 'ojito') { estado.oculto = !estado.oculto; localStorage.setItem('economua-ocultar', estado.oculto ? '1' : '0'); document.body.classList.toggle('oculto', estado.oculto); render(); return; }
+  if (a === 'tema') { localStorage.setItem('economua-tema', document.documentElement.dataset.theme === 'dark' ? 'claro' : 'oscuro'); aplicarTema(); render(); return; }
+  if (a === 'actualizar-ya') { actualizarAhora(); return; }
+  if (a === 'msg-no') { acc.closest('.msg-botones')?.remove(); return; }
   if (a === 'sync') { if (S.ES_PC) { try { await S.pc.sincronizar(); ponerSync('☁ Sincronizando…'); setTimeout(revisarEstadoPC, 4000); } catch (er) { ponerSync('⚠ ' + er.message, true); } } else sincronizarCel(true); return; }
   pantallas.accion(a, acc, e);
 });

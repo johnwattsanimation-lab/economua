@@ -133,17 +133,17 @@ export const PALABRAS_EFECTIVO = /\b(efectivo|cash|cartera|billetera|bolsillo|bo
 
 // Servicios de suscripción con su nombre bonito
 export const SERVICIOS = {
-  'netflix': 'Netflix', 'spotify': 'Spotify', 'disney plus': 'Disney+', 'disney': 'Disney+', 'hbo max': 'Max', 'max': 'Max', 'hbo': 'Max', 'prime video': 'Prime Video', 'amazon prime': 'Amazon Prime',
+  'netflix': 'Netflix', 'spotify': 'Spotify', 'disney plus': 'Disney+', 'disney': 'Disney+', 'hbo max': 'Max', 'hbo': 'Max', 'prime video': 'Prime Video', 'amazon prime': 'Amazon Prime',
   'prime': 'Amazon Prime', 'youtube premium': 'YouTube Premium', 'youtube music': 'YouTube Music', 'crunchyroll': 'Crunchyroll', 'xbox game pass': 'Xbox Game Pass', 'game pass': 'Xbox Game Pass',
   'gamepass': 'Xbox Game Pass', 'ps plus': 'PS Plus', 'playstation plus': 'PS Plus', 'nintendo online': 'Nintendo Switch Online', 'nintendo switch online': 'Nintendo Switch Online',
   'apple music': 'Apple Music', 'apple tv': 'Apple TV+', 'icloud': 'iCloud', 'google one': 'Google One', 'chatgpt plus': 'ChatGPT Plus', 'chatgpt go': 'ChatGPT Go', 'chatgpt pro': 'ChatGPT Pro',
   'chatgpt': 'ChatGPT', 'chat gpt': 'ChatGPT', 'openai': 'ChatGPT', 'claude': 'Claude', 'claude pro': 'Claude Pro', 'gemini': 'Gemini', 'canva': 'Canva', 'adobe': 'Adobe', 'photoshop': 'Adobe Photoshop',
   'paramount': 'Paramount+', 'vix': 'ViX', 'star plus': 'Star+', 'twitch turbo': 'Twitch Turbo', 'discord nitro': 'Discord Nitro', 'nitro': 'Discord Nitro', 'deezer': 'Deezer', 'mubi': 'MUBI',
-  'microsoft 365': 'Microsoft 365', 'office': 'Microsoft 365', 'capcut': 'CapCut', 'notion': 'Notion', 'midjourney': 'Midjourney', 'gimnasio': 'Gimnasio', 'gym': 'Gimnasio', 'smart fit': 'Smart Fit',
-  'rappi pro': 'Rappi Pro', 'uber one': 'Uber One', 'didi pass': 'DiDi Pass', 'meli plus': 'Meli+', 'mercado libre': 'Meli+', 'telcel': 'Telcel', 'totalplay': 'Totalplay', 'izzi': 'izzi',
-  'megacable': 'Megacable', 'telmex': 'Telmex', 'blim': 'Blim', 'pluto': 'Pluto TV', 'tidal': 'Tidal', 'audible': 'Audible', 'kindle unlimited': 'Kindle Unlimited', 'duolingo': 'Duolingo',
+  'microsoft 365': 'Microsoft 365', 'capcut': 'CapCut', 'notion': 'Notion', 'midjourney': 'Midjourney', 'gimnasio': 'Gimnasio', 'gym': 'Gimnasio', 'smart fit': 'Smart Fit',
+  'rappi pro': 'Rappi Pro', 'uber one': 'Uber One', 'didi pass': 'DiDi Pass', 'meli plus': 'Meli+', 
+  'blim': 'Blim', 'pluto': 'Pluto TV', 'tidal': 'Tidal', 'audible': 'Audible', 'kindle unlimited': 'Kindle Unlimited', 'duolingo': 'Duolingo',
   'elevenlabs': 'ElevenLabs', 'suno': 'Suno', 'patreon': 'Patreon', 'onlyfans': 'OnlyFans', 'github copilot': 'GitHub Copilot', 'copilot': 'Copilot', 'cursor': 'Cursor', 'perplexity': 'Perplexity',
-  'grok': 'Grok', 'x premium': 'X Premium', 'vpn': 'VPN', 'nordvpn': 'NordVPN', 'dropbox': 'Dropbox', 'steam': 'Steam', 'ea play': 'EA Play', 'ubisoft': 'Ubisoft+', 'minecraft realms': 'Minecraft Realms',
+  'grok': 'Grok', 'x premium': 'X Premium', 'vpn': 'VPN', 'nordvpn': 'NordVPN', 'dropbox': 'Dropbox', 'ea play': 'EA Play', 'ubisoft': 'Ubisoft+', 'minecraft realms': 'Minecraft Realms',
   'realms': 'Minecraft Realms', 'streamelements': 'StreamElements', 'streamlabs': 'Streamlabs',
 };
 export const RE_SUSCRIPCION = /\b(suscri\w*|subscri\w*|membresia\w*|mensualidad\w*|renovacion|se renueva|renueva|plan mensual|plan anual|premium|se cobra cada|me cobran cada|cobran cada|cada mes|mensual|mensuales|al mes|por mes|anual|anualidad|cada ano|al ano|por ano|semanal|cada semana|quincenal|cada (15|quince) dias|trimestral|cada (3|tres) meses|cada \d{1,2} del mes|cada dia \d{1,2}|de cada mes|los dias \d{1,2})\b/;
@@ -160,3 +160,12 @@ export const STOP = new Set(('me mi mis te tu tus un una unos unas uno el la los
 // Palabras de confirmar / cancelar escritas
 export const RE_SI = /^(si|sip|sii|simon|sale|va|vale|dale|ok|okay|okey|oki|listo|correcto|asi|asi esta|asi es|esta bien|perfecto|confirmo|confirmar|confirma|guardalo|guardar|guarda|anotalo|registralo|claro|exacto|eso|eso es|de acuerdo|adelante|hazlo)\b/;
 export const RE_NO = /^(no|nop|nel|cancela|cancelar|cancelalo|olvidalo|olvida|dejalo|mejor no|nada|borra eso|no lo guardes|no gracias|ya no)$/;
+
+// Plataformas de donde te llega dinero (son FUENTES de ingreso, nunca bancos)
+export const PLATAFORMAS = {
+  'fiverr': 'Fiverr', 'upwork': 'Upwork', 'youtube': 'YouTube', 'adsense': 'YouTube', 'kofi': 'Ko-fi', 'ko-fi': 'Ko-fi', 'streamelements': 'StreamElements', 'streamlabs': 'Streamlabs',
+  'throne': 'Throne', 'gumroad': 'Gumroad', 'etsy': 'Etsy', 'mercado libre': 'Mercado Libre', 'amazon': 'Amazon', 'uber': 'Uber', 'didi': 'DiDi', 'rappi': 'Rappi', 'airbnb': 'Airbnb',
+  'payoneer': 'Payoneer', 'wise': 'Wise', 'western union': 'Western Union', 'remitly': 'Remitly', 'facebook': 'Facebook', 'instagram': 'Instagram', 'onlyfans': 'OnlyFans',
+  'itch': 'itch.io', 'shopify': 'Shopify', 'hotmart': 'Hotmart', 'stripe': 'Stripe', 'gofundme': 'GoFundMe', 'patreon': 'Patreon', 'twitch': 'Twitch', 'kick': 'Kick', 'tiktok': 'TikTok',
+  'paypal': 'PayPal',
+};
