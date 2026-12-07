@@ -8,7 +8,7 @@ import { crearPantallas, NAV, TITULOS, SUBTITULOS, CON_MOVIMIENTO } from './pant
 import { ic } from './iconos.js';
 
 // Versión de los archivos: si en la carpeta hay una más nueva, la app avisa (y en la PC la puede subir al cel)
-export const VERSION = '2026.11.28-cero';
+export const VERSION = '2026.12.07-privado';
 // En pantalla grande (PC) se abre en Inicio; en el cel, en el Chat
 const esAncho = () => matchMedia('(min-width: 900px)').matches;
 const INICIAL = () => (esAncho() ? 'inicio' : 'chat');
@@ -494,7 +494,7 @@ function render() {
   const nombre = estado.db.ajustes.nombre;
   const oscuro = document.documentElement.dataset.theme === 'dark';
   const syncTxt = (estado.sync.texto || '☁').replace(/^☁\s*/, '') || 'Sincronización';
-  const pagosPronto = D.proximosEventos(estado.db, D.hoyISO(), 3).length;
+  const pagosPronto = D.proximosEventos(estado.db, D.hoyISO(), 3).filter((e) => !D.eventoVisto(estado.db, e)).length;
   const badge = (k) => (k === 'pagos' && pagosPronto ? `<i class="n">${pagosPronto}</i>` : '');
   raiz.innerHTML = `
     <aside class="side" aria-label="Menú">
@@ -560,10 +560,12 @@ function refrescarSiSePuede() {
 
 // ── Chat ──
 function renderChat(main) {
-  main.innerHTML = `<div class="chat">
-    <div class="chat-resumen" id="chat-resumen"></div>
+  main.innerHTML = `<div class="chat-wrap"><div class="chat">
     <div class="mensajes" id="mensajes" aria-live="polite"></div>
-    <form class="entrada" id="entrada"><textarea id="texto" rows="1" placeholder="Ej: gasté 120 en un juego" autocomplete="off" aria-label="Escribe aquí"></textarea><button type="submit" aria-label="Enviar">➤</button></form></div>`;
+    <form class="entrada" id="entrada"><textarea id="texto" rows="1" placeholder="Ej: gasté 120 en un juego" autocomplete="off" aria-label="Escribe aquí"></textarea><button type="submit" aria-label="Enviar">➤</button></form></div>
+    <button type="button" class="lado-tab" data-acc="cajon" aria-label="Abrir mis cuentas">${ic('bancos')}<span>Mis cuentas</span></button>
+    <aside class="chat-lado" id="chat-lado" aria-label="Mis cuentas"></aside></div>
+    <div class="cajon-fondo" id="cajon-fondo" data-acc="cajon-cerrar" hidden></div>`;
   actualizarResumenChat();
   const cont = main.querySelector('#mensajes');
   cont.innerHTML = estado.mensajes.map(htmlMensaje).join('');
@@ -574,30 +576,42 @@ function renderChat(main) {
   ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; };
   if (matchMedia('(min-width: 900px)').matches) ta.focus();
 }
-// Encabezado del chat: se puede cambiar entre General, Bancos, Crédito y Microgastos
+// Junto al chat: cada banco con lo que tienes y lo que debes (PC: columna a la derecha · cel: se abre de lado)
 function actualizarResumenChat() {
-  const el = raiz.querySelector('#chat-resumen'); if (!el || !estado.db) return;
+  const lado = raiz.querySelector('#chat-lado');
+  if (!estado.db || !lado) return;
   const db = estado.db; const h = D.hoyISO();
-  const modo = localStorage.getItem('economua-cab') || 'general';
-  const tab = (k, t) => `<button type="button" class="cab-tab ${modo === k ? 'activo' : ''}" data-cab="${k}">${t}</button>`;
-  const caja = (ir, et, val, sub = '') => `<button data-ir="${ir}"><span class="et">${esc(et)}</span><span class="val">${val}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</button>`;
   const din = (n) => `<span class="m-dinero">${esc(D.dinero(n))}</span>`;
-  let cajas = '';
-  if (modo === 'bancos') {
-    const bs = D.bancos(db);
-    cajas = bs.length ? bs.map((g) => caja('bancos', g.nombre, din(g.disponible + g.ahorrado), [g.ahorrado ? `🐷 ${din(g.ahorrado)}` : '', g.tarjetas.length ? `💳 debes ${din(g.deuda)}` : ''].filter(Boolean).join(' · '))).join('') : caja('bancos', 'Sin bancos', '—', 'Toca para agregar');
-  } else if (modo === 'credito') {
-    const ts = D.lista(db, 'tarjetas');
-    cajas = ts.length ? ts.map((t) => { const disp = D.creditoDisponible(db, t.id); return caja('bancos', t.nombre, disp != null ? din(disp) : '¿límite?', disp != null ? `puedes usar · debes ${din(D.deudaTarjeta(db, t.id))}` : `debes ${din(D.deudaTarjeta(db, t.id))}`); }).join('') : caja('bancos', 'Sin créditos', '—', 'Toca para agregar');
-  } else if (modo === 'micro') {
-    const micro = D.sumar(D.microDelMes(db, D.mesDe(h), h)); const tope = D.topeMicro(db, h);
-    cajas = caja('resumen', 'Este mes', `<span style="color:${micro > tope ? 'var(--rojo)' : micro > tope * 0.8 ? 'var(--amarillo)' : 'inherit'}">${din(micro)}</span>`, `de ${din(tope)}`) +
-      caja('resumen', 'Esta semana', din(D.sumar(D.microDeSemana(db, h)))) + caja('resumen', 'Te quedan', din(Math.max(0, tope - micro)), 'para microgastos');
-  } else {
-    cajas = caja('bancos', 'Tengo', din(D.saldoTotal(db)), `🐷 ${din(D.saldoAhorrado(db))} ahorrado`) + caja('bancos', 'Debo', din(D.deudaTotalTarjetas(db) + D.totalesPrestamos(db).debo)) + caja('resumen', 'Libre', din(D.dineroLibre(db, h)), 'para gastar');
-  }
-  el.innerHTML = `<div class="cab-tabs">${tab('general', 'General')}${tab('bancos', 'Bancos')}${tab('credito', 'Crédito')}${tab('micro', 'Microgastos')}</div><div class="cab-cajas ${modo === 'bancos' || modo === 'credito' ? 'deslizar' : ''}">${cajas}</div>`;
+  const bs = D.bancos(db);
+  const fila = (a, b, clase = '') => `<div class="cl-l ${clase}"><span>${a}</span><b>${b}</b></div>`;
+  const ult = D.movimientos(db).slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.u || 0) - (a.u || 0)).slice(0, 8);
+  const descMov = (x) => {
+    if (x.tipo === 'gasto') return [`💸 ${x.descripcion || 'Gasto'}`, `−${D.dinero(x.monto)}`, D.nombrePago(db, x)];
+    if (x.tipo === 'ingreso') return [`💰 ${x.descripcion || 'Ingreso'}`, `+${D.dinero(x.monto)}`, D.obtener(db, 'cuentas', x.cuenta)?.nombre || ''];
+    if (x.tipo === 'pagoTarjeta') return ['💳 Pago de crédito', D.dinero(x.monto), `${D.obtener(db, 'cuentas', x.cuenta)?.nombre || ''} → ${D.obtener(db, 'tarjetas', x.destino)?.nombre || ''}`];
+    if (x.tipo === 'transferencia') return ['🔄 Pasé dinero', D.dinero(x.monto), `${D.obtener(db, 'cuentas', x.cuenta)?.nombre || ''} → ${D.obtener(db, 'cuentas', x.destino)?.nombre || ''}`];
+    if (x.tipo === 'ajuste') return ['⚖️ Corrección', `${x.signo < 0 ? '−' : '+'}${D.dinero(x.monto)}`, D.nombrePago(db, x)];
+    return [x.descripcion || x.tipo, D.dinero(x.monto), ''];
+  };
+  lado.innerHTML = `<div class="cl-cab"><h3>${ic('bancos')} Mis cuentas</h3><button type="button" class="rnd" data-acc="cajon-cerrar" aria-label="Cerrar">${ic('x')}</button></div>
+    ${bs.length ? bs.map((g) => {
+      const lineas = [];
+      if (g.cuentas.some((c) => c.tipo !== 'ahorro')) lineas.push(fila(g.nombre === 'Efectivo' ? '💵 En efectivo' : '💵 Disponible', din(g.disponible)));
+      if (g.cuentas.some((c) => c.tipo === 'ahorro')) lineas.push(fila('🐷 Ahorro', din(g.ahorrado)));
+      for (const t of g.tarjetas) {
+        const libre = D.creditoDisponible(db, t.id);
+        lineas.push(fila(`💳 Debo${g.tarjetas.length > 1 ? ` (${esc(t.nombre)})` : ''}`, din(t.deuda), t.deuda ? 'deuda' : ''));
+        if (libre != null) lineas.push(fila('　Puedo usar', din(libre)));
+        if (!t.diasSinConfirmar && t.diaCorte) lineas.push(`<div class="cl-nota">Corte día ${t.diaCorte} · Pago día ${t.diaPago}</div>`);
+      }
+      return `<button type="button" class="cl-banco" data-acc="ver-banco-lado" data-banco="${esc(g.nombre)}"><div class="cl-n"><b>${esc(g.nombre)}</b>${ic('ir')}</div>${lineas.join('')}</button>`;
+    }).join('') : '<div class="vacio">Todavía no tienes bancos. Escribe por ejemplo: "tengo 1,000 en BBVA".</div>'}
+    <button type="button" class="btn" data-acc="mover-lado">${ic('sync')} Pasar dinero o pagar un crédito</button>
+    <h3 class="cl-sub">Últimos movimientos</h3>
+    ${ult.length ? ult.map((x) => { const [t, mo, sub] = descMov(x); return `<button type="button" class="cl-mov" data-acc="mov-lado" data-id="${esc(x.id)}"><span><b>${esc(t)}</b><small>${esc(cap1(D.fechaBonita(x.fecha, h)))}${sub ? ` · ${esc(sub)}` : ''}</small></span><b class="m-dinero">${esc(mo)}</b></button>`; }).join('') : '<div class="vacio">Sin movimientos todavía.</div>'}
+    <button type="button" class="btn chico" data-ir="movimientos">Ver todos los movimientos</button>`;
 }
+function cap1(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
 let idMsg = 0;
 function agregarMensajes(lista) {
   const cont = raiz.querySelector('#mensajes');
@@ -727,6 +741,11 @@ raiz.addEventListener('click', async (e) => {
   if (a === 'ojito') { estado.oculto = !estado.oculto; localStorage.setItem('economua-ocultar', estado.oculto ? '1' : '0'); document.body.classList.toggle('oculto', estado.oculto); render(); return; }
   if (a === 'tema') { localStorage.setItem('economua-tema', document.documentElement.dataset.theme === 'dark' ? 'claro' : 'oscuro'); aplicarTema(); render(); return; }
   if (a === 'actualizar-ya') { actualizarAhora(); return; }
+  if (a === 'cajon') { raiz.querySelector('.chat-wrap')?.classList.add('cajon-abierto'); raiz.querySelector('#cajon-fondo')?.removeAttribute('hidden'); return; }
+  if (a === 'cajon-cerrar') { raiz.querySelector('.chat-wrap')?.classList.remove('cajon-abierto'); raiz.querySelector('#cajon-fondo')?.setAttribute('hidden', ''); return; }
+  if (a === 'ver-banco-lado') { estado.bancoSel = acc.dataset.banco; estado.histTodo = false; ir('bancos'); return; }
+  if (a === 'mov-lado') { const id = acc.dataset.id; const x = D.obtener(estado.db, 'movimientos', id); estado.filtros.tipo = 'todos'; if (x?.fecha) estado.filtros.mes = D.mesDe(x.fecha); ir('movimientos'); abrir(id); return; }
+  if (a === 'mover-lado') { estado.mover = {}; ir(esAncho() ? 'bancos' : 'bancos'); abrir('mover'); return; }
   if (a === 'msg-no') { acc.closest('.msg-botones')?.remove(); return; }
   if (a === 'sync') { if (S.ES_PC) { try { await S.pc.sincronizar(); ponerSync('☁ Sincronizando…'); setTimeout(revisarEstadoPC, 4000); } catch (er) { ponerSync('⚠ ' + er.message, true); } } else sincronizarCel(true); return; }
   pantallas.accion(a, acc, e);
