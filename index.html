@@ -21,6 +21,30 @@
     <div class="cargando"><img src="iconos/icono-192.png" alt="" width="72" height="72"><p>Abriendo Economua…</p></div>
   </div>
   <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
+  <script>
+    // Si la app no logra abrir (archivos viejos guardados en el cel, por ejemplo), aparece un botón para repararla.
+    // Reparar NO borra tus datos: solo quita la copia guardada de los archivos de la app y la vuelve a descargar.
+    (function () {
+      function botonReparar(motivo) {
+        if (document.getElementById('reparar-economua')) return;
+        var d = document.createElement('div'); d.id = 'reparar-economua';
+        d.setAttribute('style', 'position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:99;background:#fff;color:#1d2541;border:2px solid #d23b52;border-radius:18px;padding:14px;font:600 15px system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.25)');
+        d.innerHTML = '<b style="display:block;margin-bottom:4px">Economua no pudo abrir bien</b><span style="font-weight:500;font-size:13px;color:#4b5578">Tus datos están a salvo. Toca el botón para descargar otra vez la app.</span><button style="display:block;width:100%;margin-top:10px;min-height:46px;border:0;border-radius:999px;background:#0f9a72;color:#fff;font:700 15px system-ui,sans-serif">Reparar la app</button>' + (motivo ? '<small style="display:block;margin-top:8px;color:#7c86a3;font-weight:500;font-size:11px;word-break:break-word">' + String(motivo).replace(/</g, '&lt;').slice(0, 160) + '</small>' : '');
+        d.querySelector('button').onclick = async function () {
+          this.textContent = 'Reparando…'; this.disabled = true;
+          try { var rs = await navigator.serviceWorker.getRegistrations(); for (var i = 0; i < rs.length; i++) await rs[i].unregister(); } catch (e) {}
+          try { var ks = await caches.keys(); for (var j = 0; j < ks.length; j++) await caches.delete(ks[j]); } catch (e) {}
+          try { sessionStorage.clear(); } catch (e) {}
+          location.replace(location.pathname + '?r=' + Date.now());
+        };
+        document.body.appendChild(d);
+      }
+      window.economuaReparar = botonReparar;
+      // Solo mientras la app está cargando sus archivos (no por cualquier error pequeño después)
+      window.addEventListener('error', function (e) { if (!window.__economuaListo && e.message && e.message !== 'Script error.') botonReparar(e.message); });
+      setTimeout(function () { if (!window.__economuaListo) botonReparar('Tardó demasiado en abrir'); }, 12000);
+    })();
+  </script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
