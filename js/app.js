@@ -8,7 +8,7 @@ import { crearPantallas, NAV, TITULOS, SUBTITULOS, CON_MOVIMIENTO } from './pant
 import { ic } from './iconos.js';
 
 // Versión de los archivos: si en la carpeta hay una más nueva, la app avisa (y en la PC la puede subir al cel)
-export const VERSION = '2026.12.07-privado';
+export const VERSION = '2026.12.07-repara';
 // En pantalla grande (PC) se abre en Inicio; en el cel, en el Chat
 const esAncho = () => matchMedia('(min-width: 900px)').matches;
 const INICIAL = () => (esAncho() ? 'inicio' : 'chat');
@@ -30,6 +30,7 @@ const SAL_PRF = new TextEncoder().encode('economua-prf-v1-sal-fija-32bytes!');
 
 // ───────────────────────── Arranque ─────────────────────────
 async function iniciar() {
+  window.__economuaListo = true; // los archivos cargaron bien (si no, sale el botón de reparar)
   document.body.classList.toggle('oculto', estado.oculto);
   if (!S.ES_PC && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   try {
@@ -218,6 +219,10 @@ function pantallaHuella(disp, mensaje = '') {
 
 // ── Ya con la llave ──
 async function abrirConLlave(mk, nombre = '', llaveYa = null) {
+  try { await abrirConLlaveSeguro(mk, nombre, llaveYa); }
+  catch (e) { console.error(e); if (window.economuaReparar) window.economuaReparar(e.message); throw e; }
+}
+async function abrirConLlaveSeguro(mk, nombre = '', llaveYa = null) {
   estado.llave = llaveYa || await C.importarLlave(mk, false);
   let db = null;
   if (S.ES_PC) {
@@ -441,7 +446,14 @@ async function revisarVersion(recargarSiHay = false) {
     const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' }); if (!r.ok) return;
     const v = await r.json();
     if (v.version && v.version !== VERSION) {
-      if (!S.ES_PC && recargarSiHay && !estado.abierto && !estado.chat?.esperando) { await guardarYa(); location.reload(); return; }
+      // Cel: se recarga una sola vez por versión (nunca en ciclo). Si después de recargar sigue vieja, solo avisa.
+      const yaRecargo = (() => { try { return sessionStorage.getItem('economua-recarga') === v.version; } catch (e) { return true; } })();
+      if (!S.ES_PC && recargarSiHay && !yaRecargo && !estado.abierto && !estado.chat?.esperando) {
+        try { sessionStorage.setItem('economua-recarga', v.version); } catch (e) { /* nada */ }
+        await guardarYa();
+        try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch (e) { /* nada */ }
+        location.reload(); return;
+      }
       if (versionNueva !== v.version) { versionNueva = v.version; renderContenidoSiNoEditas(); }
     }
   } catch (e) { /* sin internet: no pasa nada */ }
