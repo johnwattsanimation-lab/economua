@@ -460,13 +460,17 @@ export function consultarGasto(db, monto, categoria, hoy = hoyISO()) {
 export function avisos(db, hoy = hoyISO(), dias = 40) {
   const antes = Number(db.ajustes.avisosDiasAntes) || 3; const fin = sumarDias(hoy, dias); const out = [];
   const conMonto = db.ajustes.cantidadesEnAvisos;
+  const vistos = db.ajustes.avisosVistos || {};
+  // Un solo aviso por cada pago (no uno cada día). Si ya tocaste "Ya lo vi", no vuelve a salir.
   const agregar = (fechaEvento, id, titulo, detalle, monto) => {
-    for (const d of [antes, 1, 0]) {
-      const f = sumarDias(fechaEvento, -d);
-      if (f < hoy || f > fin) continue;
-      const cuando = d === 0 ? 'hoy' : d === 1 ? 'mañana' : `en ${d} días`;
-      out.push({ id: `${id}-${fechaEvento}-${d}`, fecha: f, evento: fechaEvento, titulo: `${titulo} ${cuando}`, texto: detalle + (conMonto && monto ? ` · ${dinero(monto)}` : ''), monto });
-    }
+    if (fechaEvento < hoy) return;
+    const tipoId = id.split('-')[0]; const recId = id.slice(tipoId.length + 1);
+    if (vistos[claveEvento(tipoId === 'sus' ? 'renovacion' : tipoId, recId, fechaEvento)] || vistos[`${id}-${fechaEvento}`]) return;
+    const f = sumarDias(fechaEvento, -antes) < hoy ? hoy : sumarDias(fechaEvento, -antes);
+    if (f > fin) return;
+    const d = diasEntre(f, fechaEvento);
+    const cuando = d === 0 ? 'hoy' : d === 1 ? 'mañana' : `en ${d} días`;
+    out.push({ id: `${id}-${fechaEvento}`, fecha: f, evento: fechaEvento, titulo: `${titulo} ${cuando}`, texto: detalle + (conMonto && monto ? ` · ${dinero(monto)}` : ''), monto });
   };
   for (const t of lista(db, 'tarjetas')) {
     let c = proximoDia(Number(t.diaCorte) || 1, hoy);
@@ -487,6 +491,22 @@ export function avisos(db, hoy = hoyISO(), dias = 40) {
   return out;
 }
 
+// Clave de un aviso (para "Ya lo vi")
+export function claveEvento(tipo, id, fecha) { return `${tipo}:${id}:${fecha}`; }
+export function eventoVisto(db, e) { return !!(db.ajustes.avisosVistos || {})[claveEvento(e.tipo, e.id, e.fecha)]; }
+export function marcarVisto(db, e, hoy = hoyISO()) {
+  const v = { ...(db.ajustes.avisosVistos || {}) };
+  for (const k of Object.keys(v)) if (k.split(':').pop() < hoy) delete v[k]; // limpiar los que ya pasaron
+  v[claveEvento(e.tipo, e.id, e.fecha)] = true;
+  guardarAjustes(db, { avisosVistos: v });
+}
+// La cuenta (no ahorro) del mismo banco que una tarjeta: el crédito de Mercado Pago se paga con el dinero de Mercado Pago
+export function cuentaDelMismoBanco(db, tarjetaId) {
+  const t = obtener(db, 'tarjetas', tarjetaId); if (!t) return null;
+  const b = bancoDe(t).toLowerCase();
+  const cs = lista(db, 'cuentas').filter((c) => bancoDe(c).toLowerCase() === b && c.tipo !== 'efectivo');
+  return cs.find((c) => c.tipo !== 'ahorro') || cs[0] || null;
+}
 // Próximos eventos de pago (para el chat y la pantalla de Pagos)
 export function proximosEventos(db, hoy = hoyISO(), dias = 31) {
   const fin = sumarDias(hoy, dias); const ev = [];
