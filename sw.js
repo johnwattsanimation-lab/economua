@@ -1,5 +1,5 @@
 // Economua — trabajador de fondo del cel: funciona sin internet y muestra los avisos de pagos.
-const CACHE = 'economua-v10';
+const CACHE = 'economua-v11';
 const ARCHIVOS = ['./', 'index.html', 'estilos.css', 'config.js', 'manifest.webmanifest', 'js/app.js', 'js/datos.js', 'js/chat.js', 'js/cripto.js', 'js/sync.js', 'js/ui.js', 'js/pantallas.js', 'js/lexico.js', 'js/iconos.js', 'version.json', 'iconos/icono-192.png', 'iconos/icono-512.png'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())); });
@@ -9,7 +9,8 @@ self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) =
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then((r) => { if (r.ok) { const copia = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); } return r; })
+  // cache: 'no-cache' = siempre pregunta al servidor si hay versión nueva (así la app instalada no se queda con archivos viejos mezclados)
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((r) => { if (r.ok) { const copia = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); } return r; })
     .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html'))));
 });
 
