@@ -67,9 +67,12 @@ function cargarGoogle() {
     document.head.appendChild(s);
   });
 }
+// Tu correo de Google: se recuerda para no tener que elegirlo cada vez
+let correoGoogle = '';
 export async function prepararGoogle() {
   if (!driveConfigurado()) throw new Error('Falta el ID de Google en config.js');
   await cargarGoogle();
+  correoGoogle = (await kvLeer('googleCorreo')) || '';
   const guardado = await kvLeer('tokenDrive');
   if (guardado && Date.now() < guardado.vence - 60000) { token = guardado.token; tokenVence = guardado.vence; }
 }
@@ -78,12 +81,18 @@ export function pedirToken(primeraVez = false) {
   return new Promise((ok, mal) => {
     if (!window.google?.accounts?.oauth2) { mal(new Error('Google no está listo')); return; }
     clienteToken = google.accounts.oauth2.initTokenClient({
-      client_id: CFG.clientIdWeb, scope: ALCANCE,
+      client_id: CFG.clientIdWeb, scope: ALCANCE, ...(correoGoogle ? { login_hint: correoGoogle } : {}),
       callback: async (r) => {
         if (r.error) { mal(new Error(r.error_description || r.error)); return; }
         token = r.access_token; tokenVence = Date.now() + (Number(r.expires_in) || 3600) * 1000;
         await kvGuardar('tokenDrive', { token, vence: tokenVence });
         ok();
+        // Guardar con qué correo entraste (la próxima vez Google ya no te pregunta cuál)
+        try {
+          const r2 = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', { headers: { Authorization: `Bearer ${token}` } });
+          const correo = r2.ok ? (await r2.json())?.user?.emailAddress : '';
+          if (correo) { correoGoogle = correo; await kvGuardar('googleCorreo', correo); }
+        } catch (e) { /* no pasa nada */ }
       },
       error_callback: (e) => mal(new Error(e?.message || 'Se cerró la ventana de Google')),
     });
