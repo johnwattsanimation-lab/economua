@@ -353,7 +353,8 @@ export function crearChat(ctx) {
   function completar(b) {
     const h = hoy();
     if (['gasto', 'ingreso', 'transferencia', 'pagoTarjeta', 'prestamo', 'abono', 'msi'].includes(b.tipo) && !b.fecha) b.fecha = h;
-    if (b.tipo === 'gasto') { b.pago = b.pago || pagoPredeterminado(); b.categoria = b.categoria || categoriaDe(b.palabras || []) || 'otros'; b.micro = b.micro || 'auto'; b.descripcion = b.descripcion || (b.palabras?.length ? cap(textoOriginal(b.palabras)) : D.categoria(db(), b.categoria).nombre); }
+    // Gasto: si no dijiste con qué pagaste, se pregunta (no se adivina: un error mueve el banco equivocado)
+    if (b.tipo === 'gasto') { b.categoria = b.categoria || categoriaDe(b.palabras || []) || 'otros'; b.micro = b.micro || 'auto'; b.descripcion = b.descripcion || (b.palabras?.length ? cap(textoOriginal(b.palabras)) : D.categoria(db(), b.categoria).nombre); }
     if (b.tipo === 'ingreso') { if (b.cuenta && leerPago(b.cuenta).tipo.includes('tarjeta')) b.cuenta = undefined; b.fuente = b.fuente || 'otros-ing'; b.descripcion = b.descripcion || (b.palabras?.length ? cap(textoOriginal(b.palabras)) : D.fuente(db(), b.fuente).nombre); }
     if (b.tipo === 'saldo') { if (!b.cuenta || leerPago(b.cuenta).tipo.includes('tarjeta')) b.cuenta = pagoPredeterminado(); b.operacion = b.operacion || 'total'; }
     if (b.tipo === 'deuda') b.operacion = b.operacion || 'total';
@@ -372,11 +373,11 @@ export function crearChat(ctx) {
       b.inicio = b.inicio || h;
       if (!b.proximaManual) b.proxima = D.siguientePeriodo(b.inicio, b.frecuencia, b.diaCobro || Number(b.inicio.slice(8, 10)));
       if (b.renueva === undefined) b.renueva = true;
-      b.pago = b.pago || pagoPredeterminado();
+      // con qué se paga: se pregunta (no se adivina)
       if (b.registrarPago === undefined) b.registrarPago = !b.editando && b.inicio <= h;
       b.nombre = b.nombre || (b.palabras?.length ? titulo(textoOriginal(b.palabras.slice(0, 3))) : '');
     }
-    if (b.tipo === 'fijo') { b.categoria = b.categoria || categoriaDe(b.palabras || []) || 'hogar'; b.pago = b.pago || pagoPredeterminado(); b.nombre = b.nombre || (b.palabras?.length ? titulo(textoOriginal(b.palabras.slice(0, 3))) : ''); if (b.registrarPago === undefined) b.registrarPago = !!b.dia && b.dia <= Number(hoy().slice(8, 10)); }
+    if (b.tipo === 'fijo') { b.categoria = b.categoria || categoriaDe(b.palabras || []) || 'hogar'; b.nombre = b.nombre || (b.palabras?.length ? titulo(textoOriginal(b.palabras.slice(0, 3))) : ''); if (b.registrarPago === undefined) b.registrarPago = !!b.dia && b.dia <= Number(hoy().slice(8, 10)); }
     if (b.tipo === 'meta') b.operacionMeta = b.operacionMeta || 'apartar';
     if (b.tipo === 'reactivarSus') { b.inicio = b.inicio || h; if (b.registrarPago === undefined) b.registrarPago = b.inicio <= h; }
     if (b.tipo === 'cancelarSus') b.modo = b.modo || 'noRenovar';
@@ -384,8 +385,8 @@ export function crearChat(ctx) {
   }
   function faltantes(b) {
     const f = [];
-    const req = { fijo: ['nombre', 'monto', 'dia'],
-      gasto: ['monto'], ingreso: ['monto', 'cuenta'], saldo: ['cuenta', 'monto'], deuda: ['tarjeta', 'monto'], datosTarjeta: ['tarjeta'], suscripcion: ['nombre', 'monto'], transferencia: ['monto', 'origen', 'destino'],
+    const req = { fijo: ['nombre', 'monto', 'dia', 'pago'],
+      gasto: ['monto', 'pago'], ingreso: ['monto', 'cuenta'], saldo: ['cuenta', 'monto'], deuda: ['tarjeta', 'monto'], datosTarjeta: ['tarjeta'], suscripcion: ['nombre', 'monto', 'pago'], transferencia: ['monto', 'origen', 'destino'],
       pagoTarjeta: ['monto', 'tarjeta', 'origen'], prestamo: ['persona', 'monto'], abono: ['prestamo', 'monto'], meta: ['meta', 'monto'], msi: ['monto', 'tarjeta'], cancelarSus: ['suscripcion'], reactivarSus: ['suscripcion'], borrar: ['movimiento'] }[b.tipo] || [];
     for (const k of req) if (b[k] == null || b[k] === '' || (k === 'monto' && !(b.monto > 0) && b.tipo !== 'saldo' && b.tipo !== 'deuda')) f.push(k);
     if (b.tipo === 'transferencia' && b.origen && b.origen === b.destino) f.push('destino');
@@ -413,6 +414,12 @@ export function crearChat(ctx) {
     if (b.tipo === 'saldo' && b.cuenta) { const nueva = leerPago(b.cuenta).tipo.startsWith('nueva'); const antes = nueva ? 0 : D.saldoCuenta(db(), leerPago(b.cuenta).id); notas.push(nueva ? `Se crea esa cuenta con ${D.dinero(nuevoValor(0))}.` : `Antes: ${D.dinero(antes)} → Después: ${D.dinero(nuevoValor(antes))}.`); }
     if (b.tipo === 'deuda' && b.tarjeta) { const nueva = leerPago(b.tarjeta).tipo.startsWith('nueva'); const antes = nueva ? 0 : D.deudaTarjeta(db(), leerPago(b.tarjeta).id); notas.push(nueva ? `Se crea ese crédito debiendo ${D.dinero(nuevoValor(0))}. Después pon su día de corte y de pago en Bancos → Más opciones.` : `Antes debías ${D.dinero(antes)} → Después: ${D.dinero(nuevoValor(antes))}.`); }
     if (b.tipo === 'gasto' && b.monto > 0) { const micro = b.micro === 'si' || (b.micro !== 'no' && D.esMicro(db(), { tipo: 'gasto', monto: b.monto, categoria: b.categoria }, hoy())); if (micro) notas.push(`Es microgasto. Llevas ${D.dinero(D.sumar(D.microDelMes(db(), D.mesDe(hoy()), hoy())))} de ${D.dinero(D.topeMicro(db(), hoy()))} este mes.`); }
+    // Aviso si la cuenta de donde sale el dinero no tiene suficiente (sin decir cuánto tiene: nada de números a la vista)
+    if (b.estado === 'pendiente' && b.monto > 0) {
+      const sale = b.tipo === 'gasto' ? b.pago : (b.tipo === 'pagoTarjeta' || b.tipo === 'transferencia') ? b.origen : null;
+      const lp = sale ? leerPago(sale) : null;
+      if (lp && lp.tipo === 'cuenta' && lp.id) { const parte = (b.pago2 || b.origen2) && b.monto2 > 0 ? b.monto - b.monto2 : b.monto; if (D.saldoCuenta(db(), lp.id) < parte - 0.005) notas.push(`⚠️ En ${nombrePagoValor(sale)} no te alcanza para eso. Revisa de dónde salió el dinero.`); }
+    }
     if (b.enDolares && b.estado === 'pendiente') notas.push(`Dijiste ${b.enDolares} dólares. Pon en "${etiquetaMonto(b)}" cuántos pesos fueron.`);
     if (b.reemplaza && b.estado === 'pendiente') notas.push('Al confirmar, este cambio reemplaza al movimiento anterior.');
     if (b.estado === 'pendiente' && falt.length) notas.push(`Falta: ${falt.map((k) => CAMPOS[k]?.label(b).toLowerCase() || k).join(', ')}.`);
@@ -537,8 +544,6 @@ export function crearChat(ctx) {
           lineas.push(`Quedó en dos partes: ${D.dinero(rec.monto)} con ${nombrePagoValor(b.pago)} y ${D.dinero(b.monto2)} con ${nombrePagoValor(b.pago2)}.`);
         } else movs.push(D.guardar(d, 'movimientos', rec));
         if (fijo) lineas.push(`Marqué ${fijo.nombre} como pagado este mes.`);
-        const cuentaInfo = p.tipo === 'tarjeta' ? `${D.obtener(db(), 'tarjetas', p.id)?.nombre}: ahora debes ${D.dinero(D.deudaTarjeta(db(), p.id))}` : `${D.obtener(db(), 'cuentas', p.id)?.nombre}: te quedan ${D.dinero(D.saldoCuenta(db(), p.id))}`;
-        lineas.push(cuentaInfo);
         return { deshacer: () => { for (const m of movs) D.borrar(db(), 'movimientos', m.id); quitarCreados(); }, lineas };
       }
       case 'ingreso': {
@@ -556,8 +561,7 @@ export function crearChat(ctx) {
         let aj = null;
         if (creados.length) { const delta = b.operacion === 'restar' ? -b.monto : b.monto; c.saldoInicial = (Number(c.saldoInicial) || 0) + delta; D.guardar(d, 'cuentas', c); }
         else aj = D.ajustarSaldo(d, 'cuenta', c.id, b.monto, b.operacion || 'total');
-        if (aj) lineas.push(`Antes tenías ${D.dinero(actual)}.`);
-        lineas.push(`${c.nombre}: ahora tienes ${D.dinero(D.saldoCuenta(db(), c.id))}. En total: ${D.dinero(D.saldoDisponible(db()))} disponible y ${D.dinero(D.saldoAhorrado(db()))} ahorrado.`);
+        void actual;
         return { deshacer: () => { if (aj) D.borrar(db(), 'movimientos', aj.id); quitarCreados(); }, lineas };
       }
       case 'deuda': {
@@ -570,7 +574,7 @@ export function crearChat(ctx) {
         if (b.diaCorte && b.diaPago) delete t.diasSinConfirmar; else if (creados.length) t.diasSinConfirmar = true;
         D.guardar(d, 'tarjetas', t);
         const disp = D.creditoDisponible(db(), t.id);
-        lineas.push(`${t.nombre}: ahora debes ${D.dinero(D.deudaTarjeta(db(), t.id))}.${disp != null ? ` Puedes usar todavía ${D.dinero(disp)}.` : ' Si me dices el límite, te digo cuánto puedes usar todavía.'}`);
+        if (disp == null) lineas.push(`Si me dices el límite de ${t.nombre}, te digo cuánto puedes usar todavía.`);
         return { lineas, deshacer: () => { if (ajD) D.borrar(db(), 'movimientos', ajD.id); if (antes && !creados.length) D.guardar(db(), 'tarjetas', antes); quitarCreados(); } };
       }
       case 'suscripcion': {
@@ -581,7 +585,7 @@ export function crearChat(ctx) {
         let mov = null;
         if (b.registrarPago && b.inicio <= hoy()) mov = D.pagoDeSuscripcion(d, s, b.inicio, false);
         D.procesarAutomaticos(d, hoy());
-        lineas.push(`${s.nombre}: ${D.estadoSuscripcion(D.obtener(db(), 'suscripciones', s.id), hoy()).texto}. En suscripciones pagas ${D.dinero(D.costoMensualSuscripciones(db()))} al mes.`);
+        lineas.push(`${s.nombre}: ${D.estadoSuscripcion(D.obtener(db(), 'suscripciones', s.id), hoy()).texto}.`);
         return { deshacer: () => { if (antes) D.guardar(db(), 'suscripciones', antes); else D.borrar(db(), 'suscripciones', s.id); if (mov) D.borrar(db(), 'movimientos', mov.id); quitarCreados(); }, lineas };
       }
       case 'datosTarjeta': {
@@ -591,7 +595,7 @@ export function crearChat(ctx) {
         if (b.diaCorte && b.diaPago) delete t.diasSinConfirmar;
         D.guardar(d, 'tarjetas', t);
         const disp = D.creditoDisponible(db(), t.id);
-        lineas.push(`${t.nombre}: corte el día ${t.diaCorte}, pago el día ${t.diaPago}.${disp != null ? ` Debes ${D.dinero(D.deudaTarjeta(db(), t.id))} y puedes usar todavía ${D.dinero(disp)}.` : ''}`);
+        void disp; lineas.push(`${t.nombre}: corte el día ${t.diaCorte}, pago el día ${t.diaPago}.`);
         return { deshacer: () => { if (antes) D.guardar(db(), 'tarjetas', antes); quitarCreados(); }, lineas };
       }
       case 'transferencia': {
@@ -605,7 +609,7 @@ export function crearChat(ctx) {
         movs.push(D.guardar(d, 'movimientos', { tipo: 'pagoTarjeta', monto: parte2 ? b.monto - b.monto2 : b.monto, fecha: b.fecha, cuenta: o.id, destino: t.id, descripcion: 'Pago de tarjeta' }));
         if (parte2) { const o2 = pagoDe(b.origen2); movs.push(D.guardar(d, 'movimientos', { tipo: 'pagoTarjeta', monto: b.monto2, fecha: b.fecha, cuenta: o2.id, destino: t.id, descripcion: 'Pago de tarjeta' })); }
         const disp = D.creditoDisponible(db(), t.id);
-        lineas.push(`${D.obtener(db(), 'tarjetas', t.id)?.nombre}: ahora debes ${D.dinero(D.deudaTarjeta(db(), t.id))}${disp != null ? ` y puedes usar ${D.dinero(disp)}` : ''}. ${D.obtener(db(), 'cuentas', o.id)?.nombre}: te quedan ${D.dinero(D.saldoCuenta(db(), o.id))}.`);
+        void disp;
         return { deshacer: () => { for (const m of movs) D.borrar(db(), 'movimientos', m.id); quitarCreados(); }, lineas };
       }
       case 'prestamo': {
@@ -861,7 +865,8 @@ export function crearChat(ctx) {
         return { tipo: 'transferencia', monto, fecha, origen: o ? valorPago(o) : undefined, destino: de ? valorPago(de) : undefined };
       }
       case 'pagoTarjeta': {
-        const tj = buscarExistente(t0, 'tarjeta') || cuentaMencionada(t0, 'tarjeta', false) || (D.lista(db(), 'tarjetas').length === 1 ? { tipo: 'tarjeta', id: D.lista(db(), 'tarjetas')[0].id } : null);
+        const tSinOrigen = t0.replace(/\b(con|desde|usando)\s+.*$/, '').trim() || t0; // "con BBVA" es de dónde salió el dinero, no la tarjeta
+        const tj = buscarExistente(tSinOrigen, 'tarjeta') || (bancoMencionado(tSinOrigen) ? cuentaMencionada(tSinOrigen, 'tarjeta', false) : null) || (D.lista(db(), 'tarjetas').length === 1 ? { tipo: 'tarjeta', id: D.lista(db(), 'tarjetas')[0].id } : null);
         const mO = t0.match(/\b(?:con|desde|usando|de mi cuenta(?: de)?|de la cuenta(?: de)?|con el dinero de|con lo de|de mis)\s+(.+)$/);
         let o = null;
         const dos = partirEnDos(t0);
@@ -871,6 +876,7 @@ export function crearChat(ctx) {
           if (o1 && o2 && n1 > 0 && n2 > 0) return { tipo: 'pagoTarjeta', monto: monto && monto > n1 + n2 ? monto : n1 + n2, fecha, tarjeta: tj ? valorPago(tj) : undefined, origen: valorPago(o1), origen2: valorPago(o2), monto2: monto && monto > n1 + n2 ? monto - n1 : n2 };
         }
         if (mO) o = cuentaDeSegmento(mO[1]);
+        if (!o && tj && tj.id) { const mb = D.cuentaDelMismoBanco(db(), tj.id); if (mb) o = { tipo: 'cuenta', id: mb.id }; }
         return { tipo: 'pagoTarjeta', monto, fecha, tarjeta: tj ? valorPago(tj) : undefined, origen: o ? valorPago(o) : undefined };
       }
       case 'prestamo-meDeben': case 'prestamo-debo': {
@@ -1261,7 +1267,7 @@ export function crearChat(ctx) {
   function saludo() {
     const d = db(); const h = hoy(); const hora = new Date().getHours();
     const lineas = [`${hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches'}${d.ajustes.nombre ? ', ' + d.ajustes.nombre : ''} 👋 ¿Qué gastaste o ganaste hoy?`];
-    for (const e of D.proximosEventos(d, h, Number(d.ajustes.avisosDiasAntes) || 3).slice(0, 4)) lineas.push(`📅 ${cap(D.fechaBonita(e.fecha, h))}: ${e.texto}${e.monto ? ` — ten listos ${D.dinero(e.monto)}` : ''}`);
+    void h;
     return [bot(lineas, { chips: [chip('¿Cuánto llevo en microgastos?', () => procesar('cuanto llevo en microgastos')), chip('Resumen del mes', () => resumen()), chip('Próximos pagos', () => procesar('que pagos tengo')), chip('Ejemplos de lo que entiendo', () => ayuda())] })];
   }
   function avisoAutomaticos(hechos) { return hechos.length ? [bot(hechos.map((x) => `🔔 ${x}`))] : []; }
