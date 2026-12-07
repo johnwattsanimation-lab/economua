@@ -274,7 +274,7 @@ export function crearPantallas(app) {
       const id = `aj:${c.id}`;
       const etiqueta = c.tipo === 'ahorro' ? '🐷 Ahorro' : c.tipo === 'efectivo' ? '💵 Efectivo' : '💵 Disponible';
       const varias = g.cuentas.filter((x) => (x.tipo === 'ahorro') === (c.tipo === 'ahorro')).length > 1;
-      return `<div class="fila tocable" data-acc="${ab === id ? 'cancelar' : 'banco-editar'}" data-id="${id}" role="button" tabindex="0"><div class="txt"><b>${etiqueta}${varias ? ` · ${esc(c.nombre)}` : ''}</b></div><div class="cant">${m(c.saldo)}</div><span class="t-lapiz">✏️</span></div>${ab === id ? editorAjuste('cuenta', c) : ''}`;
+      return `<div class="fila tocable" data-acc="${ab === id ? 'cancelar' : 'banco-editar'}" data-id="${id}" role="button" tabindex="0"><div class="txt"><b>${etiqueta}${varias ? ` · ${esc(c.nombre)}` : ''}</b><span>Toca para corregir la cantidad</span></div><div class="cant">${m(c.saldo)}</div><span class="t-lapiz">✏️</span></div>${ab === id ? editorAjuste('cuenta', c) : ''}`;
     };
     const filaTarjeta = (t) => {
       const id = `aj:${t.id}`;
@@ -302,22 +302,9 @@ export function crearPantallas(app) {
     }
     // ── Todos ──
     if (sel === 'todos') {
-      html += `<div class="cuadros">
-        <div class="cuadro"><div class="ic-c ic-verde">${ic('dinero')}</div><div class="et">Disponible</div><div class="val">${m(disp)}</div><div class="sub">Para gastar</div></div>
-        <div class="cuadro"><div class="ic-c ic-azul">${ic('cuentas')}</div><div class="et">Ahorrado</div><div class="val">${m(aho)}</div><div class="sub">No cuenta como libre</div></div>
-        <div class="cuadro"><div class="ic-c ic-rojo">${ic('tarjetas')}</div><div class="et">Debo de crédito</div><div class="val">${m(deu)}</div><div class="sub">Tarjetas y créditos</div></div>
-        <div class="cuadro"><div class="ic-c ic-lila">${ic('bancos')}</div><div class="et">Total</div><div class="val" style="${disp + aho - deu < 0 ? 'color:var(--rojo)' : ''}">${m(disp + aho - deu)}</div><div class="sub">Tengo − debo</div></div></div>`;
       if (!bs.length) return html + `<div class="tarjeta vacio">Todavía no tienes bancos.<br>Agrégalo aquí o escríbelo en el chat: "tengo 1,000 en Mercado Pago".<div class="botones" style="justify-content:center"><button class="btn prim" data-acc="banco-nuevo">${ic('mas1')} Agregar banco</button></div></div>`;
-      html += `<div class="bancos-grid">${bs.map((g) => {
-        const mv = D.movimientoBanco(d, g.nombre, mes); const esEf = g.nombre === 'Efectivo';
-        const lineas = [];
-        if (g.cuentas.some((c) => c.tipo !== 'ahorro')) lineas.push(['💵 Disponible', m(g.disponible)]);
-        if (g.cuentas.some((c) => c.tipo === 'ahorro')) lineas.push(['🐷 Ahorro', m(g.ahorrado)]);
-        for (const t of g.tarjetas) lineas.push([`💳 Debo${g.tarjetas.length > 1 ? ` (${esc(t.nombre)})` : ''}`, `${m(t.deuda)}${t.limite ? ` <small class="nota">· puedes usar ${m(Number(t.limite) - t.deuda)}</small>` : ''}`]);
-        return `<button class="banco-c" data-acc="ver-banco" data-banco="${esc(g.nombre)}"><div class="bc-top"><span class="bc-ini">${esEf ? '💵' : esc(g.nombre.slice(0, 2).toUpperCase())}</span><b>${esc(g.nombre)}</b>${ic('ir')}</div>
-          <div class="bc-body"><span class="nota">Total</span><span class="bc-total">${m(g.neto)}</span>${lineas.map(([a, b]) => `<span class="bc-l"><span>${a}</span><span>${b}</span></span>`).join('')}
-          ${mv.entro || mv.salio ? `<span class="nota">Este mes: entró ${m(mv.entro)} · salió ${m(mv.salio)}</span>` : ''}</div></button>`;
-      }).join('')}</div>`;
+      html += `<div class="botones" style="margin:0 0 14px"><button class="btn" data-acc="mover">${ic('sync')} Pasar dinero o pagar un crédito</button></div>`;
+      html += `<div class="bancos-grid">${bs.map((g) => tarjetaBanco(g, mes)).join('')}</div>`;
       html += `<button class="btn-agregar" data-acc="banco-nuevo">${ic('mas1')} Agregar banco</button>`;
       return html + '<p class="nota">Toca un banco para ver sus movimientos uno por uno, corregir cantidades o guardar su NIP.</p>';
     }
@@ -337,6 +324,7 @@ export function crearPantallas(app) {
     const tieneAhorro = g.cuentas.some((c) => c.tipo === 'ahorro'); const esEfectivo = g.nombre === 'Efectivo';
     html += `<div class="tarjeta banco"><div class="banco-cab"><h2>${esEfectivo ? '💵' : '🏦'} ${esc(g.nombre)}</h2><div class="banco-neto"><small>Total</small>${m(g.neto)}</div></div>
       <div class="partes">${ordenadas.map((c) => filaCuenta(c, g)).join('')}${g.tarjetas.map(filaTarjeta).join('')}</div>
+      <div class="botones"><button class="btn chico prim" data-acc="mover" data-de="${esc((ordenadas.find((c) => c.tipo !== 'ahorro') || ordenadas[0] || {}).id || '')}">${ic('sync')} Pasar dinero a otra cuenta</button>${g.tarjetas.map((t) => `<button class="btn chico" data-acc="mover" data-de="${esc((D.cuentaDelMismoBanco(d, t.id) || ordenadas[0] || {}).id || '')}" data-a="tarjeta:${esc(t.id)}">${ic('tarjetas')} Pagar ${esc(t.nombre)}</button>`).join('')}</div>
       ${esEfectivo ? '' : `<div class="botones">${!tieneAhorro ? `<button class="btn chico" data-acc="banco-agregar" data-que="ahorro" data-banco="${esc(g.nombre)}">+ Ahorro en ${esc(g.nombre)}</button>` : ''}${!g.tarjetas.length ? `<button class="btn chico" data-acc="banco-agregar" data-que="credito" data-banco="${esc(g.nombre)}">+ Crédito en ${esc(g.nombre)}</button>` : ''}${!g.cuentas.some((c) => c.tipo !== 'ahorro') ? `<button class="btn chico" data-acc="banco-agregar" data-que="disponible" data-banco="${esc(g.nombre)}">+ Dinero disponible en ${esc(g.nombre)}</button>` : ''}</div>`}
     </div>`;
     // Historial: todo lo que movió este banco, con cuánto quedó después
@@ -513,7 +501,7 @@ export function crearPantallas(app) {
             { limite: t.limite || '', diaCorte: t.diasSinConfirmar ? '' : t.diaCorte, diaPago: t.diasSinConfirmar ? '' : t.diaPago }, 'ev')}
           <p class="error" id="error-editor"></p>
           <div class="botones"><button class="btn prim" data-acc="tarjeta-datos" data-id="${t.id}">Guardar límite y días</button><button class="btn" data-acc="cancelar">Cerrar</button></div>
-          <div class="campos" style="margin-top:12px">${editorHTML([{ k: 'pagoMonto', label: 'Registrar un pago a esta tarjeta: cuánto pagaste', tipo: 'dinero' }, { k: 'pagoCuenta', label: 'Lo pagaste desde', tipo: 'select', opciones: opcionesCuentas() }], { pagoMonto: '', pagoCuenta: d.ajustes.cuentaPredeterminada }, 'pg')}</div>
+          <div class="campos" style="margin-top:12px">${editorHTML([{ k: 'pagoMonto', label: 'Registrar un pago a esta tarjeta: cuánto pagaste', tipo: 'dinero' }, { k: 'pagoCuenta', label: 'Lo pagaste desde', tipo: 'select', opciones: opcionesCuentas() }], { pagoMonto: '', pagoCuenta: (D.cuentaDelMismoBanco(d, t.id) || {}).id || d.ajustes.cuentaPredeterminada }, 'pg')}</div>
           <div class="botones"><button class="btn" data-acc="tarjeta-pagar" data-id="${t.id}">Registrar pago a ${esc(t.nombre)}</button></div></div>`;
       }
       if (e.col === 'suscripciones') {
@@ -599,32 +587,56 @@ export function crearPantallas(app) {
     const nombre = d.ajustes.nombre;
     const fecha = new Date(h + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
     let html = `<div class="saludo"><div class="tt"><h2>Hola${nombre ? `, ${esc(nombre)}` : ''}</h2><div class="sub">${esc(cap1(fecha))}</div></div><button class="btn prim" data-acc="mov-menu">${ic('mas1')} Movimiento</button></div>`;
-    const stat = (acc, datos, color, icono, et, val, sub2) => `<button class="cuadro" data-acc="${acc}" ${datos}><div class="ic-c ${color}">${ic(icono)}</div><div class="et">${et}</div><div class="val">${val}</div><div class="sub">${sub2}</div></button>`;
-    html += `<div class="cuadros">
-      ${stat('ver-banco', 'data-banco="todos"', 'ic-verde', 'dinero', 'Tengo', m(disp + aho), `Disponible ${m(disp)} · Ahorro ${m(aho)}`)}
-      ${stat('ver-banco', 'data-banco="_creditos"', 'ic-rojo', 'tarjetas', 'Debo', m(deuT + pres.debo), `Tarjetas ${m(deuT)}${pres.debo ? ` · Préstamos ${m(pres.debo)}` : ''}`)}
-      ${stat('ir-a', 'data-p="resumen"', 'ic-azul', 'resumen', 'Libre para gastar', `<span style="${libre < 0 ? 'color:var(--rojo)' : ''}">${m(libre)}</span>`, 'Ya quitando pagos del mes y metas')}
-      ${stat('ir-gastos', 'data-v="gastos"', 'ic-lila', 'movimientos', 'Gasté este mes', m(gas), `Gané ${m(ing)} · Me queda ${m(ing - gas)}`)}</div>`;
-    if (!d.ajustes.reinicio20261128) html += `<div class="av" style="border-color:var(--amar);background:var(--amarS)"><span class="ic-c ic-amar">${ic('alerta')}</span><span class="tx"><b>¿Borro tu información para empezar de cero?</b><span class="s">Se borran bancos, tarjetas, movimientos, préstamos, metas, negocios y gastos fijos. Se quedan tus suscripciones y tus NIPs. Antes guardo un respaldo.</span></span><span class="botones" style="margin:0"><button class="btn peligro" data-acc="cero-borrar">Sí, borrar todo</button><button class="btn chico" data-acc="cero-no">No</button></span></div>`;
+    const bsI = D.bancos(d);
+    html += bsI.length ? `<div class="bancos-grid">${bsI.map((g) => tarjetaBanco(g, mes)).join('')}</div>` : `<div class="tarjeta vacio">Todavía no tienes bancos.<div class="botones" style="justify-content:center"><button class="btn prim" data-acc="banco-nuevo-ir">${ic('mas1')} Agregar banco</button></div></div>`;
     // Avisos
     const avs = [];
     for (const t of D.lista(d, 'tarjetas')) if (t.diasSinConfirmar) avs.push({ c: 'ic-amar', i: 'alerta', t: `Falta el día de corte de ${t.nombre}`, s: 'Pónselo para avisarte antes de que te cobren intereses.', acc: 'banco-editar', datos: `data-id="aj:${t.id}" data-banco="${esc(D.bancoDe(t))}"` });
-    for (const e of D.proximosEventos(d, h, 7)) avs.push({ c: e.tipo === 'pago' ? 'ic-rojo' : 'ic-azul', i: e.col === 'tarjetas' ? 'tarjetas' : e.col === 'suscripciones' ? 'suscripciones' : 'fijos', t: e.texto, s: `${cap1(D.fechaBonita(e.fecha, h))}${D.diasEntre(h, e.fecha) > 1 ? ` · en ${D.diasEntre(h, e.fecha)} días` : ''}${e.monto != null ? ` · ${e.montoTexto || ''} ${D.dinero(e.monto)}` : ''}`, acc: 'ev-ir', datos: `data-id="ev:${e.tipo}:${e.id}"` });
+    // Cosas que pueden descuadrar tus números
+    for (const su of D.lista(d, 'suscripciones').filter((x) => x.estado !== 'terminada' && x.pagaTipo !== 'tarjeta' && D.obtener(d, 'cuentas', x.pagaCon)?.tipo === 'efectivo')) avs.push({ c: 'ic-amar', i: 'alerta', t: `¿${su.nombre} se paga en efectivo?`, s: 'Está anotada así y cada cobro se resta de tu efectivo. Si se paga con un banco o tarjeta, cámbialo.', acc: 'ir-a', datos: 'data-p="suscripciones"' });
+    for (const c of D.lista(d, 'cuentas').filter((x) => D.saldoCuenta(d, x.id) < -0.005)) avs.push({ c: 'ic-rojo', i: 'alerta', t: `${c.nombre} quedó en negativo`, s: 'Algo se restó de aquí que no salió de esta cuenta. Toca para ver sus movimientos.', acc: 'ver-banco', datos: `data-banco="${esc(D.bancoDe(c))}"` });
+    for (const e of D.proximosEventos(d, h, 7).filter((x) => !D.eventoVisto(d, x))) avs.push({ visto: `${e.tipo}|${e.id}|${e.fecha}`, c: e.tipo === 'pago' ? 'ic-rojo' : 'ic-azul', i: e.col === 'tarjetas' ? 'tarjetas' : e.col === 'suscripciones' ? 'suscripciones' : 'fijos', t: e.texto, s: `${cap1(D.fechaBonita(e.fecha, h))}${D.diasEntre(h, e.fecha) > 1 ? ` · en ${D.diasEntre(h, e.fecha)} días` : ''}${e.monto != null ? ` · ${e.montoTexto || ''} ${D.dinero(e.monto)}` : ''}`, acc: 'ev-ir', datos: `data-id="ev:${e.tipo}:${e.id}"` });
     if (micro > tope * 0.8) avs.push({ c: micro > tope ? 'ic-rojo' : 'ic-amar', i: 'hormiga', t: micro > tope ? 'Ya te pasaste de tu tope de microgastos' : 'Vas cerca de tu tope de microgastos', s: `${D.dinero(micro)} de ${D.dinero(tope)} este mes`, acc: 'ir-gastos', datos: 'data-v="micro"' });
     if (pres.meDeben > 0) avs.push({ c: 'ic-verde', i: 'prestamos', t: `Te deben ${D.dinero(pres.meDeben)}`, s: D.lista(d, 'prestamos').filter((x) => x.direccion === 'meDeben' && D.prestamoSaldo(x) > 0).map((x) => x.persona).join(', '), acc: 'ir-a', datos: 'data-p="prestamos"' });
     const enProceso = D.lista(d, 'negocios').filter((x) => x.estado === 'proceso');
     if (enProceso.length) avs.push({ c: 'ic-lila', i: 'negocios', t: `${enProceso.length} pago(s) por cobrar de negocios`, s: enProceso.map((x) => `${x.nombre} (${D.dinero((Number(x.ganancia) || 0))})`).join(' · '), acc: 'ir-a', datos: 'data-p="negocios"' });
-    html += `<div class="tarjeta"><h2>${ic('campana')} Lo que necesitas ver</h2>${avs.length ? avs.map((a) => `<button class="av" data-acc="${a.acc}" ${a.datos}><span class="ic-c ${a.c}">${ic(a.i)}</span><span class="tx"><b>${esc(a.t)}</b><span class="s">${esc(a.s)}</span></span><span class="ir">${ic('ir')}</span></button>`).join('') : `<div class="av"><span class="ic-c ic-verde">${ic('ok')}</span><span class="tx"><b>Todo en orden</b><span class="s">No hay pagos ni cortes en los próximos 7 días.</span></span></div>`}</div>`;
-    // Bancos y próximos pagos
-    const bs = D.bancos(d);
+    html += `<div class="tarjeta"><h2>${ic('campana')} Lo que necesitas ver</h2>${avs.length ? avs.map((a) => `<div class="av-fila"><button class="av" data-acc="${a.acc}" ${a.datos}><span class="ic-c ${a.c}">${ic(a.i)}</span><span class="tx"><b>${esc(a.t)}</b><span class="s">${esc(a.s)}</span></span><span class="ir">${ic('ir')}</span></button>${a.visto ? `<button class="btn chico ya-visto" data-acc="ya-lo-vi" data-ev="${esc(a.visto)}" title="Ya no mostrar este aviso">${ic('ok')} Ya lo vi</button>` : ''}</div>`).join('') : `<div class="av"><span class="ic-c ic-verde">${ic('ok')}</span><span class="tx"><b>Todo en orden</b><span class="s">No hay pagos ni cortes en los próximos 7 días.</span></span></div>`}</div>`;
+    // Próximos pagos
     const ev = D.proximosEventos(d, h, 31).slice(0, 6);
-    html += `<div class="dos-col">
-      <div class="tarjeta"><h2>${ic('bancos')} Mis bancos <button class="ver" data-acc="ver-banco" data-banco="todos">Ver todo</button></h2>${bs.length ? bs.map((g) => `<div class="fila tocable" data-acc="ver-banco" data-banco="${esc(g.nombre)}" role="button" tabindex="0"><div class="emo">${g.nombre === 'Efectivo' ? '💵' : '🏦'}</div><div class="txt"><b>${esc(g.nombre)}</b><span>${[g.cuentas.some((c) => c.tipo !== 'ahorro') ? `Disponible ${m(g.disponible)}` : '', g.ahorrado ? `Ahorro ${m(g.ahorrado)}` : '', g.tarjetas.length ? `Debes ${m(g.deuda)}` : ''].filter(Boolean).join(' · ')}</span></div><div class="cant">${m(g.neto)}</div><span class="t-lapiz">${ic('ir')}</span></div>`).join('') : `<div class="vacio">Sin bancos todavía.</div><button class="btn-agregar" data-acc="banco-nuevo-ir">${ic('mas1')} Agregar banco</button>`}</div>
-      <div class="tarjeta"><h2>${ic('pagos')} Próximos pagos <button class="ver" data-acc="ir-a" data-p="pagos">Ver todo</button></h2>${ev.length ? ev.map((e) => `<div class="fila tocable" data-acc="ev-ir" data-id="ev:${e.tipo}:${e.id}" role="button" tabindex="0"><div class="emo">${{ corte: '✂️', pago: '💳', renovacion: '🔁', fin: '⏹️', fijo: '🏠' }[e.tipo] || '📅'}</div><div class="txt"><b>${esc(e.texto)}</b><span>${esc(cap1(D.fechaBonita(e.fecha, h)))}</span></div>${e.monto != null ? `<div class="cant">${m(e.monto)}<small>${esc(e.montoTexto || '')}</small></div>` : ''}</div>`).join('') : '<div class="vacio">Nada en los próximos 31 días.</div>'}</div></div>`;
+    html += `<div class="tarjeta"><h2>${ic('pagos')} Próximos pagos <button class="ver" data-acc="ir-a" data-p="pagos">Ver todo</button></h2>${ev.length ? ev.map((e) => `<div class="fila tocable" data-acc="ev-ir" data-id="ev:${e.tipo}:${e.id}" role="button" tabindex="0"><div class="emo">${{ corte: '✂️', pago: '💳', renovacion: '🔁', fin: '⏹️', fijo: '🏠' }[e.tipo] || '📅'}</div><div class="txt"><b>${esc(e.texto)}</b><span>${esc(cap1(D.fechaBonita(e.fecha, h)))}</span></div>${e.monto != null ? `<div class="cant">${m(e.monto)}<small>${esc(e.montoTexto || '')}</small></div>` : ''}</div>`).join('') : '<div class="vacio">Nada en los próximos 31 días.</div>'}</div>`;
     // Últimos movimientos
     const ult = D.movimientos(d).slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.u || 0) - (a.u || 0)).slice(0, 8);
     html += `<div class="tarjeta"><h2>${ic('movimientos')} Últimos movimientos <button class="ver" data-acc="ir-gastos" data-v="todos">Ver todos</button></h2>${ult.length ? ult.map((x) => { const info = infoMovimiento(x); return `<div class="fila tocable" data-acc="mov-editar" data-id="${esc(x.id)}" role="button" tabindex="0"><div class="emo">${info.emo}</div><div class="txt"><b>${esc(info.titulo)}</b><span>${esc(cap1(D.fechaBonita(x.fecha, h)))} · ${info.sub}</span></div><div class="cant ${info.clase || ''}">${info.cant}${efectoEnCuenta(x)}</div><span class="t-lapiz">✏️</span></div>`; }).join('') : '<div class="vacio">Todavía no hay movimientos. Escríbelos en el chat o con "+ Movimiento".</div>'}</div>`;
     return html;
+  }
+  // Pasar dinero de una cuenta a otra, o pagar un crédito con el dinero de una cuenta
+  function editorMover() {
+    const d = db(); const pre = E.mover || {};
+    const cuentas = D.lista(d, 'cuentas').map((c) => [`cuenta:${c.id}`, `${c.tipo === 'ahorro' ? '🐷' : c.tipo === 'efectivo' ? '💵' : '🏦'} ${c.nombre}${c.tipo === 'ahorro' ? ' (ahorro)' : ''}`]);
+    const tarjetas = D.lista(d, 'tarjetas').map((t) => [`tarjeta:${t.id}`, `💳 Pagar ${t.nombre}`]);
+    return `<div class="editor" data-editor="mover"><h3 class="ed-tit">${ic('sync')} Pasar dinero o pagar un crédito</h3>
+      ${editorHTML([
+        { k: 'de', label: 'Sale de', tipo: 'select', opciones: cuentas },
+        { k: 'a', label: 'Va a', tipo: 'select', opciones: [...cuentas, ...tarjetas] },
+        { k: 'monto', label: 'Cuánto', tipo: 'dinero' },
+        { k: 'fecha', label: 'Fecha', tipo: 'fecha' },
+      ], { de: pre.de ? `cuenta:${pre.de}` : cuentas[0]?.[0], a: pre.a || (cuentas.find(([v]) => v !== `cuenta:${pre.de}`) || [])[0], monto: '', fecha: hoy() })}
+      <p class="nota">Si eliges una tarjeta en "Va a", se anota como pago de ese crédito y baja lo que debes.</p>
+      <p class="error" id="error-editor"></p><div class="botones"><button class="btn prim" data-acc="mover-guardar">Guardar</button><button class="btn" data-acc="cancelar">Cancelar</button></div></div>`;
+  }
+  // Tarjeta de un banco: lo que tienes y lo que debes AHÍ (sin sumar todo junto)
+  function tarjetaBanco(g, mes) {
+    const d = db(); const mv = D.movimientoBanco(d, g.nombre, mes); const esEf = g.nombre === 'Efectivo';
+    const lineas = [];
+    if (g.cuentas.some((c) => c.tipo !== 'ahorro')) lineas.push([esEf ? '💵 En efectivo' : '💵 Disponible', m(g.disponible)]);
+    if (g.cuentas.some((c) => c.tipo === 'ahorro')) lineas.push(['🐷 Ahorro', m(g.ahorrado)]);
+    for (const t of g.tarjetas) {
+      lineas.push([`💳 Debo${g.tarjetas.length > 1 ? ` (${esc(t.nombre)})` : ''}`, `<span class="rojo-t">${m(t.deuda)}</span>`]);
+      if (t.limite) lineas.push(['　Puedo usar', m(Number(t.limite) - t.deuda)]);
+    }
+    return `<button class="banco-c" data-acc="ver-banco" data-banco="${esc(g.nombre)}"><div class="bc-top"><span class="bc-ini">${esEf ? '💵' : esc(g.nombre.slice(0, 2).toUpperCase())}</span><b>${esc(g.nombre)}</b>${ic('ir')}</div>
+      <div class="bc-body">${lineas.map(([a, b]) => `<span class="bc-l"><span>${a}</span><b>${b}</b></span>`).join('')}
+      ${mv.entro || mv.salio ? `<span class="nota">Este mes: entró ${m(mv.entro)} · salió ${m(mv.salio)}</span>` : ''}</div></button>`;
   }
   // Debajo de la cantidad: cómo quedó la cuenta después de ese movimiento ("BBVA quedó $3,700")
   function efectoEnCuenta(x) {
@@ -723,6 +735,7 @@ export function crearPantallas(app) {
     // Ventanas que se pueden abrir desde cualquier pantalla
     const ab = E.abierto;
     if (ab === 'menu-mov') h += menuMovimientos();
+    else if (ab === 'mover') h += editorMover();
     else if (ab === 'nuevo-clave') h += editorClave({ id: 'nuevo', banco: E.claveBanco || '' });
     else if (ab && String(ab).startsWith('mov:')) { const x = D.obtener(db(), 'movimientos', ab.slice(4)); if (x) h += editorMovimiento(x, x.id); }
     else if (ab && D.obtener(db(), 'secretos', ab)) h += editorClave(D.obtener(db(), 'secretos', ab));
@@ -851,6 +864,18 @@ export function crearPantallas(app) {
       }
       case 'banco-nuevo': app.abrir('nuevo-banco'); return;
       case 'mov-menu': app.abrir('menu-mov'); return;
+      case 'mover': E.mover = { de: el.dataset.de || '', a: el.dataset.a || '' }; app.abrir('mover'); return;
+      case 'mover-guardar': {
+        const v = leerEditor(el.closest('.editor'));
+        if (!(v.monto > 0)) return errorEditor('Escribe cuánto.');
+        if (!v.de || !v.a || v.de === v.a) return errorEditor('Elige de dónde sale y a dónde va (no puede ser la misma).');
+        const de = v.de.split(':')[1]; const [tipoA, idA] = v.a.split(':');
+        const mov = tipoA === 'tarjeta'
+          ? D.guardar(d, 'movimientos', { tipo: 'pagoTarjeta', monto: v.monto, fecha: v.fecha || hoy(), cuenta: de, destino: idA, descripcion: 'Pago de tarjeta' })
+          : D.guardar(d, 'movimientos', { tipo: 'transferencia', monto: v.monto, fecha: v.fecha || hoy(), cuenta: de, destino: idA, descripcion: 'Pasé dinero' });
+        app.cerrar(); listo(tipoA === 'tarjeta' ? 'Pago del crédito guardado' : 'Guardado', () => D.borrar(db(), 'movimientos', mov.id)); return;
+      }
+      case 'ya-lo-vi': { const [tipo, idE, fecha] = el.dataset.ev.split('|'); D.marcarVisto(d, { tipo, id: idE, fecha }, hoy()); app.guardar(); app.render(); return; }
       case 'cero-no': D.guardarAjustes(d, { reinicio20261128: 'no' }); app.guardar(); app.render(); return;
       case 'cero-borrar': {
         if (!el.classList.contains('confirmar')) { el.classList.add('confirmar'); el.textContent = 'Toca otra vez para borrar'; return; }
